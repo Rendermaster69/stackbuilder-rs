@@ -344,7 +344,9 @@ export function createViewer(host, hooks = {}) {
   const extMat = new THREE.LineBasicMaterial({ color: 0xffb070, transparent: true, opacity: 0.35, depthTest: false });
   function clearDims() {
     if (!dimsGroup) return;
-    dimsGroup.traverse((o) => o.geometry?.dispose());
+    // Removing the group only fires 'removed' on the group itself, so the label <div>s of the
+    // CSS2DObjects inside it would stay in the DOM: remove them explicitly.
+    dimsGroup.traverse((o) => { o.geometry?.dispose(); if (o.isCSS2DObject) o.element.remove(); });
     dimsGroup.removeFromParent();
     dimsGroup = null;
   }
@@ -374,16 +376,21 @@ export function createViewer(host, hooks = {}) {
       g.add(o);
     };
     const fmt = hooks.fmtLen || ((mm) => `${Math.round(mm)} mm`);
+    // A rotated unit (e.g. a pallet turned 90° in the container) has its length along world z:
+    // name each edge after the dimension it really is, not after the world axis.
+    let lx = 'L', lz = 'B';
+    const fd = a.focusDims;
+    if (fd && Math.abs(size.x / S - fd.width) + 0.5 < Math.abs(size.x / S - fd.length)) { lx = 'B'; lz = 'L'; }
     // length (world x) along the front-bottom edge
     const zf = max.z + off;
     line(v(min.x, min.y, zf), v(max.x, min.y, zf), v(0, 0, 1));
     exts.push(v(min.x, min.y, max.z), v(min.x, min.y, zf + tk), v(max.x, min.y, max.z), v(max.x, min.y, zf + tk));
-    label(v((min.x + max.x) / 2, min.y, zf), `L ${fmt(size.x / S)}`, 'l');
+    label(v((min.x + max.x) / 2, min.y, zf), `${lx} ${fmt(size.x / S)}`, lx.toLowerCase());
     // width (world z) along the right-bottom edge
     const xr = max.x + off;
     line(v(xr, min.y, min.z), v(xr, min.y, max.z), v(1, 0, 0));
     exts.push(v(max.x, min.y, min.z), v(xr + tk, min.y, min.z), v(max.x, min.y, max.z), v(xr + tk, min.y, max.z));
-    label(v(xr, min.y, (min.z + max.z) / 2), `B ${fmt(size.z / S)}`, 'b');
+    label(v(xr, min.y, (min.z + max.z) / 2), `${lz} ${fmt(size.z / S)}`, lz.toLowerCase());
     // height (world y) at the front-right corner
     const hx = max.x + off * 0.7, hz = max.z + off * 0.7;
     line(v(hx, min.y, hz), v(hx, max.y, hz), v(1, 0, -1).normalize());

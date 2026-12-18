@@ -184,7 +184,7 @@ export async function exportFile(format, req, option = 0) {
   if (mode !== 'server') throw Object.assign(new Error('mock'), { code: 'mock' });
   let r;
   try {
-    r = await http(`/export/${encodeURIComponent(format)}?option=${option | 0}`, { method: 'POST', body: req, timeout: 60000, raw: true });
+    r = await http(`/export/${encodeURIComponent(format === 'legacy' ? 'sbcli' : format)}?option=${option | 0}`, { method: 'POST', body: req, timeout: 60000, raw: true });
   } catch (e) {
     if (e.status === 404 || e.status === 405) throw Object.assign(new Error('unsupported'), { code: 'unsupported' });
     throw e;

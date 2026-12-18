@@ -11,7 +11,7 @@ export const ENGINE = 'stackbuilder-rs mock (browser)';
 
 export const DEFAULT_MARGINS = {
   productInBlister: 2, inInner: 2, inOuter: 3, innerWall: 1.5, outerWall: 4, heightWallLayers: 4,
-  caseBulge: 0, containerDoorGap: 50, containerSideGap: 20, containerTopGap: 30, palletGap: 0,
+  caseBulge: 0, containerDoorGap: 0, containerSideGap: 0, containerTopGap: 30, palletGap: 0,
 };
 
 export const PRESETS = {

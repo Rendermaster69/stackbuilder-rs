@@ -1,0 +1,46 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "StackBuilder RS",
+  "identifier": "com.stackbuilder-rs.desktop",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "windows": [],
+    "withGlobalTauri": false,
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'",
+      "capabilities": ["main"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "publisher": "Ruby Toys",
+    "copyright": "Copyright (c) Ruby Toys. Alle rechten voorbehouden.",
+    "category": "Business",
+    "shortDescription": "Pallet- en containerbelading optimaliseren",
+    "longDescription": "StackBuilder RS berekent de beste pallet- en containerbelading (container, pallet, omdoos, binnendoos, blister) met 3D-weergave, slimme maatvoorstellen, klantprofielen en batchverwerking vanuit Excel.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Dutch", "English"],
+        "displayLanguageSelector": false
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "10.15"
+    },
+    "linux": {
+      "deb": { "section": "utils" }
+    }
+  }
+}

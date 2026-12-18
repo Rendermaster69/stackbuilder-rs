@@ -13,7 +13,7 @@
 //! smallest x and y are 0 (the caller centres the pattern on the pallet).
 
 use crate::model::{PatternKind, Place2};
-use crate::util::{fit, EPS};
+use crate::util::{EPS, fit};
 
 /// What to solve.
 #[derive(Debug, Clone, Copy)]
@@ -75,7 +75,12 @@ pub fn solve(spec: &LayerSpec) -> Vec<Layout> {
     if el * ew / (ea * eb) > MAX_BOXES_PER_LAYER {
         return vec![];
     }
-    let g = Geo { ea, eb, a: s.a, b: s.b };
+    let g = Geo {
+        ea,
+        eb,
+        a: s.a,
+        b: s.b,
+    };
 
     let homog = homogeneous(&g, el, ew, s.allow_rot);
     if !s.allow_rot || !s.allow_mixed {
@@ -110,7 +115,10 @@ pub fn check(places: &[Place2], a: f64, b: f64, len: f64, wid: f64) -> Result<()
     for (i, p) in places.iter().enumerate() {
         let (sx, sy) = if p.rot { (b, a) } else { (a, b) };
         if p.x < -1e-6 || p.y < -1e-6 || p.x + sx > len + 1e-6 || p.y + sy > wid + 1e-6 {
-            return Err(format!("box {i} at ({:.2},{:.2}) outside {len}x{wid}", p.x, p.y));
+            return Err(format!(
+                "box {i} at ({:.2},{:.2}) outside {len}x{wid}",
+                p.x, p.y
+            ));
         }
     }
     if let Some((i, j)) = find_overlap(places, a, b) {
@@ -155,12 +163,20 @@ struct Geo {
 
 fn area_bound(l: f64, w: f64, a: f64, b: f64) -> u64 {
     let v = (l * w / (a * b) + 1e-9).floor();
-    if v.is_finite() && v > 0.0 { v as u64 } else { 0 }
+    if v.is_finite() && v > 0.0 {
+        v as u64
+    } else {
+        0
+    }
 }
 
 fn homog_count(g: &Geo, w: f64, h: f64, rot_ok: bool) -> (u64, bool) {
     let n0 = fit(w, g.ea) as u64 * fit(h, g.eb) as u64;
-    let n1 = if rot_ok { fit(w, g.eb) as u64 * fit(h, g.ea) as u64 } else { 0 };
+    let n1 = if rot_ok {
+        fit(w, g.eb) as u64 * fit(h, g.ea) as u64
+    } else {
+        0
+    };
     if n1 > n0 { (n1, true) } else { (n0, false) }
 }
 
@@ -170,7 +186,11 @@ fn grid_fill(g: &Geo, w: f64, h: f64, rot: bool, ox: f64, oy: f64, out: &mut Vec
     let ny = fit(h, sy);
     for i in 0..nx {
         for j in 0..ny {
-            out.push(Place2 { x: ox + i as f64 * sx, y: oy + j as f64 * sy, rot });
+            out.push(Place2 {
+                x: ox + i as f64 * sx,
+                y: oy + j as f64 * sy,
+                rot,
+            });
         }
     }
     nx * ny
@@ -206,7 +226,13 @@ fn finish(g: &Geo, mut places: Vec<Place2>, kind: PatternKind) -> Layout {
         }
     }
     if places.is_empty() {
-        return Layout { kind, places, count: 0, span: [0.0, 0.0], mixed_rot: false };
+        return Layout {
+            kind,
+            places,
+            count: 0,
+            span: [0.0, 0.0],
+            mixed_rot: false,
+        };
     }
     for p in &mut places {
         p.x -= minx;
@@ -215,7 +241,13 @@ fn finish(g: &Geo, mut places: Vec<Place2>, kind: PatternKind) -> Layout {
     // Deterministic order: by y then x (row-wise from the front-left corner).
     places.sort_by(|p, q| p.y.total_cmp(&q.y).then(p.x.total_cmp(&q.x)));
     let count = places.len() as u32;
-    Layout { kind, places, count, span: [maxx - minx, maxy - miny], mixed_rot: any_rot && any_norm }
+    Layout {
+        kind,
+        places,
+        count,
+        span: [maxx - minx, maxy - miny],
+        mixed_rot: any_rot && any_norm,
+    }
 }
 
 // ------------------------------------------------------------------ raster points
@@ -319,8 +351,12 @@ impl<'a> Dp<'a> {
             }
         }
         // half[i]: number of k with xs[k] <= xs[i] / 2
-        let hx: Vec<usize> = (0..nx).map(|i| xs.partition_point(|x| *x <= xs[i] / 2.0 + EPS)).collect();
-        let hy: Vec<usize> = (0..ny).map(|j| ys.partition_point(|y| *y <= ys[j] / 2.0 + EPS)).collect();
+        let hx: Vec<usize> = (0..nx)
+            .map(|i| xs.partition_point(|x| *x <= xs[i] / 2.0 + EPS))
+            .collect();
+        let hy: Vec<usize> = (0..ny)
+            .map(|j| ys.partition_point(|y| *y <= ys[j] / 2.0 + EPS))
+            .collect();
         let mut g = vec![0u32; nx * ny];
         let mut ch = vec![0u32; nx * ny];
         let cell = geo.ea * geo.eb;
@@ -363,7 +399,17 @@ impl<'a> Dp<'a> {
                 ch[i * ny + j] = choice;
             }
         }
-        Dp { xs, ys, nx, ny, g, ch, rx, ry, geo }
+        Dp {
+            xs,
+            ys,
+            nx,
+            ny,
+            g,
+            ch,
+            rx,
+            ry,
+            geo,
+        }
     }
 
     #[inline]
@@ -466,7 +512,11 @@ impl<'a> Dp<'a> {
         let mid_x = idx_le(xs, l - xs[i] - xs[k]);
         let mid_y = idx_le(ys, w - ys[p] - ys[m]);
         let centre = self.emit(mid_x, mid_y, x1, y1, &mut places);
-        let kind = if centre == 0 && blocks == 4 { PatternKind::Pinwheel } else { PatternKind::FiveBlock };
+        let kind = if centre == 0 && blocks == 4 {
+            PatternKind::Pinwheel
+        } else {
+            PatternKind::FiveBlock
+        };
         Some(finish(&self.geo, places, kind))
     }
 }
@@ -499,7 +549,10 @@ fn general(g: &Geo, l: f64, w: f64, ub: u64, try_five: bool) -> Option<Layout> {
     let ys = raster_coarse(w, g.ea, g.eb, NMAX_COARSE);
     let dp = Dp::build(&xs, &ys, *g);
     let mut best = dp.layout(xs.len() - 1, ys.len() - 1);
-    for cand in [slabs(g, l, w, false), slabs(g, w, l, true)].into_iter().flatten() {
+    for cand in [slabs(g, l, w, false), slabs(g, w, l, true)]
+        .into_iter()
+        .flatten()
+    {
         if cand.count > best.count {
             best = cand;
         }
@@ -511,9 +564,16 @@ fn general(g: &Geo, l: f64, w: f64, ub: u64, try_five: bool) -> Option<Layout> {
 /// boxes inside each row. `transposed` solves the mirrored problem (x <-> y) and maps back.
 fn slabs(g: &Geo, l: f64, w: f64, transposed: bool) -> Option<Layout> {
     // In transposed coordinates a non-rotated box has size (eb, ea).
-    let (ea, eb) = if transposed { (g.eb, g.ea) } else { (g.ea, g.eb) };
+    let (ea, eb) = if transposed {
+        (g.eb, g.ea)
+    } else {
+        (g.ea, g.eb)
+    };
     let cap = (3.0 * ea.max(eb)).min(l);
-    let depths: Vec<f64> = raster_full(cap, ea, eb, 2000)?.into_iter().filter(|d| *d > EPS).collect();
+    let depths: Vec<f64> = raster_full(cap, ea, eb, 2000)?
+        .into_iter()
+        .filter(|d| *d > EPS)
+        .collect();
     // value of a slab of depth d: rows of height eb with fit(d, ea) boxes (not rotated) or rows
     // of height ea with fit(d, eb) boxes (rotated).
     struct Slab {
@@ -531,14 +591,25 @@ fn slabs(g: &Geo, l: f64, w: f64, transposed: bool) -> Option<Layout> {
         let mut best = (0u64, 0u32, 0u32);
         let pmax = fit(w, eb);
         for p in 0..=pmax {
-            let q = if n2 > 0 { fit(w - p as f64 * eb, ea) } else { 0 };
+            let q = if n2 > 0 {
+                fit(w - p as f64 * eb, ea)
+            } else {
+                0
+            };
             let v = p as u64 * n1 as u64 + q as u64 * n2 as u64;
             if v > best.0 {
                 best = (v, p, q);
             }
         }
         if best.0 > 0 {
-            types.push(Slab { d, v: best.0, p: best.1, q: best.2, n1, n2 });
+            types.push(Slab {
+                d,
+                v: best.0,
+                p: best.1,
+                q: best.2,
+                n1,
+                n2,
+            });
         }
     }
     if types.is_empty() {
@@ -550,7 +621,10 @@ fn slabs(g: &Geo, l: f64, w: f64, transposed: bool) -> Option<Layout> {
         unit = l / 2.0e5;
     }
     let n = (l / unit + 1e-9).floor() as usize;
-    let sizes: Vec<usize> = types.iter().map(|t| ((t.d / unit) - 1e-9).ceil().max(1.0) as usize).collect();
+    let sizes: Vec<usize> = types
+        .iter()
+        .map(|t| ((t.d / unit) - 1e-9).ceil().max(1.0) as usize)
+        .collect();
     let mut f = vec![0u64; n + 1];
     let mut c = vec![u32::MAX; n + 1];
     for t in 1..=n {
@@ -588,13 +662,21 @@ fn slabs(g: &Geo, l: f64, w: f64, transposed: bool) -> Option<Layout> {
         let s = &types[k];
         for r in 0..s.p {
             for cidx in 0..s.n1 {
-                places.push(Place2 { x: x0 + cidx as f64 * ea, y: r as f64 * eb, rot: false });
+                places.push(Place2 {
+                    x: x0 + cidx as f64 * ea,
+                    y: r as f64 * eb,
+                    rot: false,
+                });
             }
         }
         let y0 = s.p as f64 * eb;
         for r in 0..s.q {
             for cidx in 0..s.n2 {
-                places.push(Place2 { x: x0 + cidx as f64 * eb, y: y0 + r as f64 * ea, rot: true });
+                places.push(Place2 {
+                    x: x0 + cidx as f64 * eb,
+                    y: y0 + r as f64 * ea,
+                    rot: true,
+                });
             }
         }
         x0 += s.d;
@@ -612,7 +694,16 @@ mod tests {
     use super::*;
 
     fn spec(len: f64, wid: f64, a: f64, b: f64) -> LayerSpec {
-        LayerSpec { len, wid, a, b, gap: 0.0, allow_rot: true, allow_mixed: true, five_block: true }
+        LayerSpec {
+            len,
+            wid,
+            a,
+            b,
+            gap: 0.0,
+            allow_rot: true,
+            allow_mixed: true,
+            five_block: true,
+        }
     }
 
     fn best(s: &LayerSpec) -> Layout {

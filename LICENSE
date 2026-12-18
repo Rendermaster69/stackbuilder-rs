@@ -1,0 +1,29 @@
+StackBuilder RS
+Copyright (c) 2026 Ruby Toys. Alle rechten voorbehouden. All rights reserved.
+
+NEDERLANDS
+
+Deze software, inclusief broncode, documentatie en afbeeldingen, is eigendom van Ruby Toys en
+wordt niet onder een open-sourcelicentie verstrekt. Zonder voorafgaande schriftelijke
+toestemming van Ruby Toys is het niet toegestaan de software geheel of gedeeltelijk te
+gebruiken, te kopiëren, te wijzigen, samen te voegen, te publiceren, te verspreiden, in
+sublicentie te geven of te verkopen. Dat de broncode openbaar zichtbaar is, geeft geen licentie
+of enig ander recht.
+
+De software wordt geleverd "zoals ze is", zonder enige uitdrukkelijke of stilzwijgende
+garantie. Ruby Toys is niet aansprakelijk voor schade die voortvloeit uit het gebruik van de
+software, voor zover de wet dat toestaat.
+
+ENGLISH
+
+This software, including source code, documentation and images, is the property of Ruby Toys
+and is not licensed under an open-source license. You may not use, copy, modify, merge,
+publish, distribute, sublicense or sell the software, in whole or in part, without prior
+written permission from Ruby Toys. The public visibility of the source code does not grant
+any license or other right.
+
+The software is provided "as is", without warranty of any kind, express or implied. To the
+extent permitted by law, Ruby Toys is not liable for any damage arising from its use.
+
+Third-party components (for example the Rust crates listed in Cargo.lock and three.js in
+web/vendor) remain under their own licenses.

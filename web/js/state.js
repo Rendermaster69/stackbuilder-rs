@@ -11,8 +11,10 @@ export const DEFAULT_FORM = {
   blister: { enabled: true, units: '', hangTab: true, headerHeight: 30, cardThickness: 1, dims: { length: null, width: null, height: null } },
   inner: { enabled: true, count: 'auto', dims: { length: null, width: null, height: null }, flute: '', wall: null },
   outer: { enabled: true, count: 'auto', dims: { length: null, width: null, height: null }, flute: '', wall: null },
-  pallet: 'EUR',
-  container: '40HC',
+  pallet: 'EUR', // preset id or CUSTOM
+  palletCustom: { length: 1200, width: 1000, height: 144, weight: 25, maxLoad: null },
+  container: '40HC', // preset id, '' (none) or CUSTOM
+  containerCustom: { length: 12032, width: 2352, height: 2698, maxPayload: null },
   customer: '',
   priority: ['smart'],
   constraints: {
@@ -21,8 +23,13 @@ export const DEFAULT_FORM = {
   },
   quantity: null,
   costs: { containerFreight: null, perPallet: null, boardPerM2: null, co2PerContainer: null },
+  suggest: { enabled: true, tolerance: 10, direction: 'both', level: '', max: 4 },
   extra: [],
 };
+
+/** Select value for "own size" (custom pallet / container). */
+export const CUSTOM = '__custom';
+export const SUGGEST_DEFAULTS = { tolerance: 10, direction: 'both', max: 4 };
 
 function deepMerge(base, over) {
   if (Array.isArray(base)) return Array.isArray(over) ? over : base;
@@ -99,8 +106,20 @@ export function buildRequest(form = state.form, settings = state.settings) {
     if (n(c.wall)) spec.wall = +c.wall;
     req[k] = spec;
   }
-  req.pallet = f.pallet || 'EUR';
-  if (f.container) req.container = f.container;
+  if (f.pallet === CUSTOM) {
+    const d = f.palletCustom;
+    const dd = dimsOrNull(d);
+    req.pallet = dd ? { id: 'custom', name: 'Eigen pallet', ...dd, weight: n(d.weight) ?? 0 } : 'EUR';
+    if (dd && n(d.maxLoad)) req.pallet.maxLoad = +d.maxLoad;
+  } else req.pallet = f.pallet || 'EUR';
+  if (f.container === CUSTOM) {
+    const d = f.containerCustom;
+    const dd = dimsOrNull(d);
+    if (dd) {
+      req.container = { id: 'custom', name: 'Eigen container', ...dd };
+      if (n(d.maxPayload)) req.container.maxPayload = +d.maxPayload;
+    }
+  } else if (f.container) req.container = f.container;
   if (f.customer) req.customer = f.customer;
 
   const c = f.constraints;
@@ -128,19 +147,29 @@ export function buildRequest(form = state.form, settings = state.settings) {
   for (const [k, v] of Object.entries(f.costs)) if (n(v) != null) costs[k] = +v;
   if (Object.keys(costs).length) req.costs = costs;
   req.top = 5;
-  req.suggest = { enabled: true, maxSuggestions: 4 };
+  const sg = f.suggest || {};
+  if (sg.enabled === false) req.suggest = { enabled: false };
+  else {
+    req.suggest = { enabled: true, maxSuggestions: Math.max(1, Math.round(n(sg.max) ?? SUGGEST_DEFAULTS.max)) };
+    const tol = n(sg.tolerance);
+    if (tol != null && tol > 0 && tol !== SUGGEST_DEFAULTS.tolerance) req.suggest.tolerance = [tol, tol, tol];
+    if (sg.direction && sg.direction !== 'both') req.suggest.direction = sg.direction;
+    if (sg.level) req.suggest.levels = [sg.level];
+  }
   const extra = {};
   for (const { k, v } of f.extra || []) if (k) extra[k] = v;
   if (Object.keys(extra).length) req.extra = extra;
   return req;
 }
 
-/** Base request for batch runs: everything except the product. */
+/**
+ * Base request for batch runs: pallet, container, customer, constraints, margins, priority, costs.
+ * Not the product and not the packaging levels: per row the product is the shipping case unless the
+ * file has a "per omdoos" column (that is how the old StackBuilder lists work).
+ */
 export function batchDefaults() {
   const r = buildRequest();
-  delete r.product;
-  delete r.quantity;
-  delete r.extra;
+  for (const k of ['product', 'quantity', 'extra', 'blister', 'inner', 'outer']) delete r[k];
   r.suggest = { enabled: false };
   return r;
 }

@@ -34,11 +34,23 @@ fn content_type(path: &str) -> HeaderValue {
 
 fn respond(path: &str, bytes: Vec<u8>, dev: bool) -> Response {
     let mut r = (StatusCode::OK, bytes).into_response();
-    r.headers_mut().insert(header::CONTENT_TYPE, content_type(path));
-    let cache = if dev || path.ends_with(".html") { "no-cache" } else { "public, max-age=300" };
-    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
-    r.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    r.headers_mut().insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    r.headers_mut()
+        .insert(header::CONTENT_TYPE, content_type(path));
+    let cache = if dev || path.ends_with(".html") {
+        "no-cache"
+    } else {
+        "public, max-age=300"
+    };
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    r.headers_mut().insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    r.headers_mut().insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
     r
 }
 
@@ -60,7 +72,11 @@ fn load(st: &AppState, rel: &str) -> Option<Vec<u8>> {
     match &st.inner.web_dir {
         Some(dir) => {
             let full = dir.join(rel);
-            if full.is_file() { std::fs::read(full).ok() } else { None }
+            if full.is_file() {
+                std::fs::read(full).ok()
+            } else {
+                None
+            }
         }
         None => WebAssets::get(rel).map(|f| f.data.into_owned()),
     }
@@ -69,16 +85,30 @@ fn load(st: &AppState, rel: &str) -> Option<Vec<u8>> {
 pub async fn static_handler(State(st): State<AppState>, req: Request) -> Response {
     let path = req.uri().path().to_string();
     if path.starts_with("/api/") || path == "/api" {
-        return ApiError::new(StatusCode::NOT_FOUND, "notFound", format!("no API route {} {path}", req.method())).into_response();
+        return ApiError::new(
+            StatusCode::NOT_FOUND,
+            "notFound",
+            format!("no API route {} {path}", req.method()),
+        )
+        .into_response();
     }
     if req.method() != Method::GET && req.method() != Method::HEAD {
-        return ApiError::new(StatusCode::METHOD_NOT_ALLOWED, "methodNotAllowed", "only GET is supported here").into_response();
+        return ApiError::new(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "methodNotAllowed",
+            "only GET is supported here",
+        )
+        .into_response();
     }
     let decoded = percent_decode(path.trim_start_matches('/'));
     let Some(rel) = clean(&decoded) else {
         return ApiError::new(StatusCode::BAD_REQUEST, "badPath", "invalid path").into_response();
     };
-    let rel = if rel.is_empty() { "index.html".to_string() } else { rel };
+    let rel = if rel.is_empty() {
+        "index.html".to_string()
+    } else {
+        rel
+    };
     let dev = st.inner.web_dir.is_some();
     if let Some(bytes) = load(&st, &rel) {
         return respond(&rel, bytes, dev);
@@ -93,7 +123,12 @@ pub async fn static_handler(State(st): State<AppState>, req: Request) -> Respons
         let bytes = load(&st, "index.html").unwrap_or_else(|| PLACEHOLDER.as_bytes().to_vec());
         return respond("index.html", bytes, dev);
     }
-    ApiError::new(StatusCode::NOT_FOUND, "notFound", format!("{rel} not found")).into_response()
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "notFound",
+        format!("{rel} not found"),
+    )
+    .into_response()
 }
 
 fn percent_decode(s: &str) -> String {
@@ -102,7 +137,9 @@ fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) {
+            if let Ok(v) =
+                u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16)
+            {
                 out.push(v);
                 i += 3;
                 continue;

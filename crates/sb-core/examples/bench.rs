@@ -27,22 +27,38 @@ fn time<F: FnMut() -> SolveResponse>(runs: u32, mut f: F) -> (SolveResponse, f64
 fn main() {
     let book = default_customer_book();
     let cases: Vec<(&str, &str)> = vec![
-        ("Knuffel 385x285x230 6.4kg EUR 1800 (pallet only)",
-         r#"{"product":{"length":385,"width":285,"height":230,"weight":6.4},"suggest":{"enabled":false}}"#),
-        ("Knuffel + 40HC + suggestions",
-         r#"{"product":{"length":385,"width":285,"height":230,"weight":6.4},"container":"40HC","quantity":1200}"#),
-        ("Puzzel 310x230x240 7.1kg (pallet only)",
-         r#"{"product":{"length":310,"width":230,"height":240,"weight":7.1},"suggest":{"enabled":false}}"#),
-        ("Puzzel + 40HC + suggestions tol 6",
-         r#"{"product":{"length":310,"width":230,"height":240,"weight":7.1},"container":"40HC","suggest":{"tolerance":[6,6,6]}}"#),
-        ("Blister 100x125x35 0.12kg (pallet only)",
-         r#"{"product":{"length":100,"width":125,"height":35,"weight":0.12},"suggest":{"enabled":false}}"#),
-        ("Blister 100x125x35 + 40HC + suggestions",
-         r#"{"product":{"length":100,"width":125,"height":35,"weight":0.12},"container":"40HC"}"#),
-        ("Product 180x120x60 -> blister -> designed outer, 40HC + suggestions",
-         r#"{"product":{"length":180,"width":120,"height":60,"weight":0.35},"blister":{},"outer":{},"container":"40HC"}"#),
-        ("Product -> designed inner -> designed outer, 40HC",
-         r#"{"product":{"length":80,"width":60,"height":40,"weight":0.1},"inner":{},"outer":{},"container":"40HC"}"#),
+        (
+            "Knuffel 385x285x230 6.4kg EUR 1800 (pallet only)",
+            r#"{"product":{"length":385,"width":285,"height":230,"weight":6.4},"suggest":{"enabled":false}}"#,
+        ),
+        (
+            "Knuffel + 40HC + suggestions",
+            r#"{"product":{"length":385,"width":285,"height":230,"weight":6.4},"container":"40HC","quantity":1200}"#,
+        ),
+        (
+            "Puzzel 310x230x240 7.1kg (pallet only)",
+            r#"{"product":{"length":310,"width":230,"height":240,"weight":7.1},"suggest":{"enabled":false}}"#,
+        ),
+        (
+            "Puzzel + 40HC + suggestions tol 6",
+            r#"{"product":{"length":310,"width":230,"height":240,"weight":7.1},"container":"40HC","suggest":{"tolerance":[6,6,6]}}"#,
+        ),
+        (
+            "Blister 100x125x35 0.12kg (pallet only)",
+            r#"{"product":{"length":100,"width":125,"height":35,"weight":0.12},"suggest":{"enabled":false}}"#,
+        ),
+        (
+            "Blister 100x125x35 + 40HC + suggestions",
+            r#"{"product":{"length":100,"width":125,"height":35,"weight":0.12},"container":"40HC"}"#,
+        ),
+        (
+            "Product 180x120x60 -> blister -> designed outer, 40HC + suggestions",
+            r#"{"product":{"length":180,"width":120,"height":60,"weight":0.35},"blister":{},"outer":{},"container":"40HC"}"#,
+        ),
+        (
+            "Product -> designed inner -> designed outer, 40HC",
+            r#"{"product":{"length":80,"width":60,"height":40,"weight":0.1},"inner":{},"outer":{},"container":"40HC"}"#,
+        ),
     ];
     println!("{:<70} {:>9} {:>9}  result", "case", "best ms", "avg ms");
     for (name, json) in &cases {
@@ -51,7 +67,8 @@ fn main() {
         let p = resp.pallets.first();
         let mut line = format!(
             "{} | {}",
-            p.map(|p| format!("{} cases ({}) h {} mm", p.count, p.ti_hi, p.total_height)).unwrap_or_else(|| "-".into()),
+            p.map(|p| format!("{} cases ({}) h {} mm", p.count, p.ti_hi, p.total_height))
+                .unwrap_or_else(|| "-".into()),
             resp.totals.units_per_pallet
         );
         if let Some(c) = &resp.container {
@@ -72,7 +89,13 @@ fn main() {
             for l in &resp.chain {
                 println!(
                     "    {:?}: {}x{}x{} mm, {} kg, {} units, fill {}%",
-                    l.level, l.dims.length, l.dims.width, l.dims.height, l.weight, l.units, l.fill_pct
+                    l.level,
+                    l.dims.length,
+                    l.dims.width,
+                    l.dims.height,
+                    l.weight,
+                    l.units,
+                    l.fill_pct
                 );
             }
         }

@@ -3,7 +3,7 @@
 import { state, buildRequest } from './state.js';
 import * as api from './api.js';
 import { setLang, getLang, t, onLang, applyStatic } from './i18n.js';
-import { $, $$, debounce, setUnits, getUnits, fmtMs, fmtLen, toast } from './util.js';
+import { $, $$, el, debounce, setUnits, getUnits, fmtMs, fmtLen, fmtNum, toast, download } from './util.js';
 import * as ui from './ui.js';
 import { initBatch } from './batch.js';
 import { exportPng, exportJson, copyRequest, printReport } from './report.js';
@@ -16,6 +16,7 @@ const savePrefs = () => { try { localStorage.setItem(LS_PREFS, JSON.stringify(pr
 let viewer = null;
 let seq = 0;
 let lastReq = null;
+let pendingApply = null; // { s, before } of an applied suggestion, reported after the recompute
 
 // ---- settings (language / units / margins) ------------------------------------------------------
 
@@ -53,6 +54,7 @@ async function solve() {
   state.option = 0;
   ui.setEngineChip(res.ok ? 'ok' : 'err', t('calcIn', { ms: fmtMs(res.elapsedMs ?? ms) }), `${res.engine} · ${source} · round trip ${fmtMs(ms)}`);
   render();
+  if (pendingApply) reportApplied(res);
 }
 
 function look() {
@@ -64,6 +66,8 @@ function render() {
   const res = state.response;
   const opt = res?.pallets?.[state.option] || null;
   ui.renderKpis(res, opt);
+  $$('#kpis .k-sub').forEach((n) => { n.title = n.textContent; });
+  ui.renderDetails(res, opt, state.option);
   ui.renderOptions(res, state.option, (i) => { state.option = i; render(); });
   ui.renderSuggestions(res, applySuggestion);
   ui.renderAlternatives(res, useAlternative);
@@ -83,7 +87,22 @@ function applySuggestion(s) {
     }
   });
   ui.syncForm();
-  toast(t('applied', { what: `${s.to.length}×${s.to.width}×${s.to.height}` }), { action: { label: t('undo'), fn: () => { state.restore(before); ui.syncForm(); } }, ms: 6000 });
+  pendingApply = { s, before };
+}
+
+/** After the recompute: tell what the suggestion really gave (the full solve may pick other case counts). */
+function reportApplied(res) {
+  const { s, before } = pendingApply;
+  pendingApply = null;
+  const tot = res.totals || {};
+  const got = s.metric === 'unitsPerContainer' ? tot.unitsPerContainerPallets : tot.unitsPerPallet;
+  const per = s.metric === 'unitsPerContainer' ? 'container' : 'pallet';
+  let msg = t('applied', { what: `${s.to.length}×${s.to.width}×${s.to.height}` });
+  if (got != null) {
+    msg += ` → ${fmtNum(got)} / ${per}`;
+    if (Math.abs(got - s.after) > 0.5) msg += ` (${t('predicted')} ${fmtNum(s.after)})`;
+  }
+  toast(msg, { action: { label: t('undo'), fn: () => { state.restore(before); ui.syncForm(); } }, ms: 7000 });
 }
 
 function useAlternative(a) {
@@ -156,6 +175,8 @@ function initToolbar() {
     $('#layersOut').textContent = `${lr.value}/${n}`;
   });
   $('#tbBuild').addEventListener('click', playBuild);
+  $('#tbKeys').addEventListener('click', (e) => { e.stopPropagation(); toggleKeys(); });
+  document.addEventListener('click', (e) => { if (!e.target.closest('#keysPop')) toggleKeys(false); });
 }
 
 function playBuild() {
@@ -176,17 +197,26 @@ function onLevel() {
   $('#hint').textContent = a && viewer.drill.depth < viewer.drill.levels.length - 1 ? `${t('clickToOpen')} · ${t('escUp')}` : viewer.drill.depth > 0 ? t('escUp') : '';
 }
 
+/** The part of the 3D viewport not covered by floating panels (the camera frames the load in it). */
 function freeRect() {
   const host = $('#viewport').getBoundingClientRect();
-  const l = $('#inputCard').getBoundingClientRect();
-  const r = $('#results').getBoundingClientRect();
-  const c = $('#crumbs').getBoundingClientRect();
-  const k = $('#kpis').getBoundingClientRect();
-  const tb = $('#toolbar').getBoundingClientRect();
-  const left = l.right - host.left + 12;
-  const right = r.left > host.width * 0.55 ? r.left - host.left - 12 : host.width - 12;
-  const top = Math.max(c.bottom, k.bottom) - host.top + 12;
-  const bottom = Math.min(tb.top, r.top > host.height * 0.5 ? r.top : Infinity) - host.top - 12;
+  const rect = (sel) => $(sel).getBoundingClientRect();
+  // only panels that float over the viewport count (in the stacked phone layout they sit below it)
+  const over = (r) => r.width > 0 && r.height > 0 && r.bottom > host.top + 1 && r.top < host.bottom - 1 && r.right > host.left + 1 && r.left < host.right - 1;
+  let left = 12, right = host.width - 12, top = 12, bottom = host.height - 12;
+  const l = rect('#inputCard');
+  if (over(l)) left = Math.max(left, l.right - host.left + 12);
+  const r = rect('#results');
+  if (over(r)) {
+    if (r.left > host.left + host.width * 0.55) right = Math.min(right, r.left - host.left - 12);
+    else if (r.top > host.top + host.height * 0.5) bottom = Math.min(bottom, r.top - host.top - 12);
+  }
+  for (const sel of ['#crumbs', '#kpis', '.topbar']) {
+    const c = rect(sel);
+    if (over(c)) top = Math.max(top, c.bottom - host.top + 12);
+  }
+  const tb = rect('#toolbar');
+  if (over(tb)) bottom = Math.min(bottom, tb.top - host.top - 12);
   return { left, right: Math.max(left + 100, right), top, bottom: Math.max(top + 100, bottom) };
 }
 
@@ -198,14 +228,18 @@ function initKeys(sheet) {
     if (e.key === 'Escape') {
       if (sheet.isOpen()) { sheet.close(); return; }
       if (!$('#exportMenu').hidden) { $('#exportMenu').hidden = true; return; }
+      if (!$('#keysPop').hidden) { toggleKeys(false); return; }
       if (tag === 'input' || tag === 'select') { e.target.blur(); return; }
       viewer?.up();
       return;
     }
     if (tag === 'input' || tag === 'select' || tag === 'textarea' || e.ctrlKey || e.metaKey || e.altKey) return;
     if (document.body.classList.contains('batch')) return;
+    if (!viewer) return;
     const k = e.key.toLowerCase();
-    if (k === 'e') setExplodeAnimated(+$('#explode').value > 5 ? 0 : 0.6);
+    if (e.key === '?') toggleKeys();
+    else if (k === 'e') setExplodeAnimated(+$('#explode').value > 5 ? 0 : 0.6);
+    else if (k === 'l') stepLayer();
     else if (k === '1') viewer.setView('iso');
     else if (k === '2') viewer.setView('front');
     else if (k === '3') viewer.setView('side');
@@ -244,16 +278,71 @@ function initTopbar() {
   $('#btnExport').addEventListener('click', (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; });
   document.addEventListener('click', () => { menu.hidden = true; });
   menu.addEventListener('click', (e) => {
+    e.stopPropagation();
     const b = e.target.closest('[data-export]');
-    if (!b) return;
+    if (!b || b.disabled) return;
     menu.hidden = true;
-    const name = state.form.product.name;
-    if (b.dataset.export === 'png') exportPng(viewer, name);
-    else if (b.dataset.export === 'json') exportJson(state.request, state.response, name);
-    else if (b.dataset.export === 'copy') copyRequest(state.request || lastReq);
-    else if (b.dataset.export === 'report') printReport(viewer, state.request, state.response, state.option);
+    doExport(b.dataset.export);
   });
   $$('.tabs .tab').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+}
+
+// ---- exports ----------------------------------------------------------------------------------
+
+const SERVER_FORMAT = { xlsx: 'xlsx', csv: 'csv', svg: 'svg', srvpng: 'png', srvreport: 'report', legacy: 'legacy' };
+
+async function doExport(kind) {
+  const name = state.form.product.name;
+  if (kind === 'png') { if (viewer) exportPng(viewer, name); return; }
+  if (kind === 'json') { exportJson(state.request, state.response, name); return; }
+  if (kind === 'copy') { copyRequest(state.request || lastReq); return; }
+  if (kind === 'report') { if (viewer) printReport(viewer, state.request, state.response, state.option); return; }
+  const fmt = SERVER_FORMAT[kind];
+  if (!fmt) return;
+  if (api.getMode() !== 'server') { toast(t('serverOnlyLong'), { kind: 'warn' }); return; }
+  try {
+    const { blob, filename } = await api.exportFile(fmt, state.request || buildRequest(), state.option);
+    download(filename, blob);
+    toast(`${t('saved')}: ${filename}`);
+  } catch (e) {
+    toast(e.code === 'unsupported' ? t('exportUnsupported') : `${t('exportFailed')}: ${e.message}`, { kind: 'error', ms: 6000 });
+  }
+}
+
+function syncExportMode(m) {
+  const server = m === 'server';
+  $$('#exportMenu [data-server]').forEach((b) => {
+    b.disabled = !server;
+    b.title = server ? '' : t('serverOnlyLong');
+  });
+  $('#exportNote').hidden = server;
+}
+
+// ---- shortcuts popover --------------------------------------------------------------------------
+
+const SHORTCUTS = [['1 – 4', 'sc_14'], ['E', 'sc_e'], ['B', 'sc_b'], ['L', 'sc_l'], ['F', 'sc_f'], ['O', 'sc_o'], ['D', 'sc_d'], ['Esc', 'sc_esc'], ['↑ ↓', 'sc_arrows'], ['?', 'sc_help']];
+
+function toggleKeys(force) {
+  const pop = $('#keysPop');
+  const show = force ?? pop.hidden;
+  if (show) {
+    pop.textContent = '';
+    pop.append(el('div.kp-title', { text: t('shortcuts') }), ...SHORTCUTS.map(([k, d]) => el('div.kp-row', null, el('kbd', { text: k }), el('span', { text: t(d) }))));
+  }
+  pop.hidden = !show;
+}
+
+/** Layer-by-layer stepping (L): 1, 2, ... n, then everything again. */
+function stepLayer() {
+  if (!viewer) return;
+  const lr = $('#layers');
+  const n = viewer.layerCount();
+  if (!n) return;
+  const cur = +lr.value >= n ? 0 : +lr.value;
+  const next = cur + 1;
+  viewer.setBuild(next >= n ? Infinity : next);
+  setRange(lr, next);
+  $('#layersOut').textContent = `${next}/${n}`;
 }
 
 function setTab(tab) {
@@ -268,7 +357,8 @@ let booted = false;
 function hideBoot() {
   if (booted) return;
   booted = true;
-  requestAnimationFrame(() => $('#boot').classList.add('done'));
+  // no requestAnimationFrame here: it does not run in a hidden/minimised window, the CSS transition is enough
+  $('#boot').classList.add('done');
 }
 
 // ---- boot -------------------------------------------------------------------------------------
@@ -289,12 +379,20 @@ async function boot() {
     // open a batch row in the designer
     state.change((f) => {
       Object.assign(f.product, { name: req.product.name || '', sku: req.product.sku || '', length: req.product.length, width: req.product.width, height: req.product.height, weight: req.product.weight ?? null });
+      // the packaging levels of the row (product = case when the row has none)
+      f.blister.enabled = !!req.blister?.enabled;
+      if (req.blister?.units) f.blister.units = req.blister.units;
+      for (const k of ['inner', 'outer']) {
+        f[k].enabled = !!req[k]?.enabled;
+        f[k].count = req[k]?.count ? String(req[k].count) : 'auto';
+      }
+      if (req.quantity) f.quantity = req.quantity;
     });
     ui.syncForm();
     setTab('design');
   });
-  onLang(() => { applyStatic(document); });
-  api.onMode((m) => { $('#demoBadge').hidden = m !== 'mock'; });
+  onLang(() => { applyStatic(document); syncExportMode(api.getMode()); });
+  api.onMode((m) => { $('#demoBadge').hidden = m !== 'mock'; syncExportMode(m); });
 
   const debounced = debounce(solve, 120);
   state.on('form', () => debounced());

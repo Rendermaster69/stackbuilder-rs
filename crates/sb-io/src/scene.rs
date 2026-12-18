@@ -27,7 +27,11 @@ pub struct Box3 {
 
 impl Box3 {
     pub fn max(&self) -> [f64; 3] {
-        [self.min[0] + self.size[0], self.min[1] + self.size[1], self.min[2] + self.size[2]]
+        [
+            self.min[0] + self.size[0],
+            self.min[1] + self.size[1],
+            self.min[2] + self.size[2],
+        ]
     }
     pub fn is_load(&self) -> bool {
         self.mat != Material::Wood
@@ -48,13 +52,20 @@ impl Scene {
         self.boxes.iter().any(|b| b.mat == Material::CaseTipped)
     }
     pub fn case_count(&self) -> usize {
-        self.boxes.iter().filter(|b| matches!(b.mat, Material::Case | Material::CaseTipped)).count()
+        self.boxes
+            .iter()
+            .filter(|b| matches!(b.mat, Material::Case | Material::CaseTipped))
+            .count()
     }
 }
 
 /// Timber of a pallet: bottom boards, blocks and top deck boards. `rot` turns it 90 degrees.
 pub fn pallet_boxes(p: &PalletDef, origin: [f64; 3], rot: bool) -> Vec<Box3> {
-    let (l, w) = if rot { (p.width, p.length) } else { (p.length, p.width) };
+    let (l, w) = if rot {
+        (p.width, p.length)
+    } else {
+        (p.length, p.width)
+    };
     let h = p.height;
     let mut out = Vec::new();
     if l <= 0.0 || w <= 0.0 || h <= 0.0 {
@@ -80,7 +91,11 @@ pub fn pallet_boxes(p: &PalletDef, origin: [f64; 3], rot: bool) -> Vec<Box3> {
     let along = [0.0, (long - block_l) / 2.0, long - block_l];
     // (along, across, z, size along, size across, size z) -> box
     let push = |out: &mut Vec<Box3>, a: f64, c: f64, z: f64, sa: f64, sc: f64, sz: f64| {
-        if along_x { out.push(mk(a, c, z, sa, sc, sz)) } else { out.push(mk(c, a, z, sc, sa, sz)) }
+        if along_x {
+            out.push(mk(a, c, z, sa, sc, sz))
+        } else {
+            out.push(mk(c, a, z, sc, sa, sz))
+        }
     };
     for c in across {
         push(&mut out, 0.0, c, 0.0, long, board_w, bb);
@@ -99,14 +114,20 @@ pub fn pallet_boxes(p: &PalletDef, origin: [f64; 3], rot: bool) -> Vec<Box3> {
 }
 
 fn footprint(pat_a: f64, pat_b: f64, pl: &Place2) -> (f64, f64) {
-    if pl.rot { (pat_b, pat_a) } else { (pat_a, pat_b) }
+    if pl.rot {
+        (pat_b, pat_a)
+    } else {
+        (pat_a, pat_b)
+    }
 }
 
 /// The cases of a pallet solution, `z0` = height of the pallet deck.
 pub fn load_boxes(sol: &PalletSolution, z0: f64) -> Vec<Box3> {
     let mut out = Vec::with_capacity(sol.count as usize);
     for layer in &sol.stack {
-        let Some(pat) = sol.patterns.get(layer.pattern as usize) else { continue };
+        let Some(pat) = sol.patterns.get(layer.pattern as usize) else {
+            continue;
+        };
         if pat.places.is_empty() {
             continue;
         }
@@ -135,7 +156,11 @@ pub fn load_boxes(sol: &PalletSolution, z0: f64) -> Vec<Box3> {
             out.push(Box3 {
                 min: [x, y, z0 + layer.z],
                 size: [w, d, pat.height],
-                mat: if tipped { Material::CaseTipped } else { Material::Case },
+                mat: if tipped {
+                    Material::CaseTipped
+                } else {
+                    Material::Case
+                },
             });
         }
     }
@@ -156,7 +181,11 @@ pub fn pallet_scene(sol: &PalletSolution) -> Scene {
         l = sol.load_dims.length;
         w = sol.load_dims.width;
     }
-    Scene { boxes, container: None, dims: [l, w, total] }
+    Scene {
+        boxes,
+        container: None,
+        dims: [l, w, total],
+    }
 }
 
 /// Maximum number of individual cases drawn in a container overview; above it each pallet load
@@ -164,13 +193,21 @@ pub fn pallet_scene(sol: &PalletSolution) -> Scene {
 pub const DETAIL_LIMIT: usize = 6000;
 
 /// Pallets on the container floor (`load.kind == "pallets"`).
-pub fn container_pallets_scene(c: &ContainerDef, load: &ContainerLoad, pallet: Option<&PalletSolution>) -> Scene {
+pub fn container_pallets_scene(
+    c: &ContainerDef,
+    load: &ContainerLoad,
+    pallet: Option<&PalletSolution>,
+) -> Scene {
     let mut boxes = Vec::new();
     let tiers = load.tiers.max(1);
     let floor = &load.floor;
     let positions = floor.places.len();
-    let detailed = pallet.is_some_and(|p| p.count as usize * positions * tiers as usize <= DETAIL_LIMIT);
-    let unit_h = pallet.map(|p| p.total_height).filter(|h| *h > 0.0).unwrap_or(floor.height.max(1.0));
+    let detailed =
+        pallet.is_some_and(|p| p.count as usize * positions * tiers as usize <= DETAIL_LIMIT);
+    let unit_h = pallet
+        .map(|p| p.total_height)
+        .filter(|h| *h > 0.0)
+        .unwrap_or(floor.height.max(1.0));
     let template_load = pallet.map(|p| load_boxes(p, 0.0)).unwrap_or_default();
     for pl in &floor.places {
         let (fw, fd) = footprint(floor.a, floor.b, pl);
@@ -179,7 +216,11 @@ pub fn container_pallets_scene(c: &ContainerDef, load: &ContainerLoad, pallet: O
             match pallet {
                 Some(sol) => {
                     let pdef = &sol.pallet;
-                    let (pw, pd) = if pl.rot { (pdef.width, pdef.length) } else { (pdef.length, pdef.width) };
+                    let (pw, pd) = if pl.rot {
+                        (pdef.width, pdef.length)
+                    } else {
+                        (pdef.length, pdef.width)
+                    };
                     let ox = pl.x + (fw - pw) / 2.0;
                     let oy = pl.y + (fd - pd) / 2.0;
                     boxes.extend(pallet_boxes(pdef, [ox, oy, z], pl.rot));
@@ -191,12 +232,24 @@ pub fn container_pallets_scene(c: &ContainerDef, load: &ContainerLoad, pallet: O
                             } else {
                                 (b.min[0], b.min[1], b.size[0], b.size[1])
                             };
-                            boxes.push(Box3 { min: [ox + bx, oy + by, deck + b.min[2]], size: [sx, sy, b.size[2]], mat: b.mat });
+                            boxes.push(Box3 {
+                                min: [ox + bx, oy + by, deck + b.min[2]],
+                                size: [sx, sy, b.size[2]],
+                                mat: b.mat,
+                            });
                         }
                     } else {
                         let ld = sol.load_dims;
-                        let (lw, ldp) = if pl.rot { (ld.width, ld.length) } else { (ld.length, ld.width) };
-                        let lh = if ld.height > 0.0 { ld.height } else { (unit_h - pdef.height).max(1.0) };
+                        let (lw, ldp) = if pl.rot {
+                            (ld.width, ld.length)
+                        } else {
+                            (ld.length, ld.width)
+                        };
+                        let lh = if ld.height > 0.0 {
+                            ld.height
+                        } else {
+                            (unit_h - pdef.height).max(1.0)
+                        };
                         boxes.push(Box3 {
                             min: [ox + (pw - lw) / 2.0, oy + (pd - ldp) / 2.0, deck],
                             size: [lw, ldp, lh],
@@ -205,19 +258,31 @@ pub fn container_pallets_scene(c: &ContainerDef, load: &ContainerLoad, pallet: O
                     }
                 }
                 None => {
-                    boxes.push(Box3 { min: [pl.x, pl.y, z], size: [fw, fd, unit_h], mat: Material::Load });
+                    boxes.push(Box3 {
+                        min: [pl.x, pl.y, z],
+                        size: [fw, fd, unit_h],
+                        mat: Material::Load,
+                    });
                 }
             }
         }
     }
-    Scene { boxes, container: Some([c.length, c.width, c.height]), dims: [c.length, c.width, c.height] }
+    Scene {
+        boxes,
+        container: Some([c.length, c.width, c.height]),
+        dims: [c.length, c.width, c.height],
+    }
 }
 
 /// Loose cases in the container (`load.kind == "cases"`).
 pub fn container_cases_scene(c: &ContainerDef, load: &ContainerLoad) -> Scene {
     let boxes = match &load.stack {
         Some(sol) => {
-            let z0 = if sol.pallet.height > 0.0 && sol.pallet.height < 300.0 { sol.pallet.height } else { 0.0 };
+            let z0 = if sol.pallet.height > 0.0 && sol.pallet.height < 300.0 {
+                sol.pallet.height
+            } else {
+                0.0
+            };
             load_boxes(sol, z0)
         }
         None => {
@@ -230,14 +295,22 @@ pub fn container_cases_scene(c: &ContainerDef, load: &ContainerLoad) -> Scene {
                     v.push(Box3 {
                         min: [pl.x, pl.y, t as f64 * floor.height],
                         size: [w, d, floor.height],
-                        mat: if tipped { Material::CaseTipped } else { Material::Case },
+                        mat: if tipped {
+                            Material::CaseTipped
+                        } else {
+                            Material::Case
+                        },
                     });
                 }
             }
             v
         }
     };
-    Scene { boxes, container: Some([c.length, c.width, c.height]), dims: [c.length, c.width, c.height] }
+    Scene {
+        boxes,
+        container: Some([c.length, c.width, c.height]),
+        dims: [c.length, c.width, c.height],
+    }
 }
 
 #[cfg(test)]

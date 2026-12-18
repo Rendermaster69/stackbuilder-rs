@@ -13,9 +13,15 @@ pub enum Block {
     /// Key figure tiles.
     Kpis(Vec<(String, String)>),
     KeyValues(Vec<(String, String)>),
-    Table { headers: Vec<String>, rows: Vec<Vec<String>> },
+    Table {
+        headers: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
     /// Inline SVG with a caption.
-    Plate { caption: String, svg: String },
+    Plate {
+        caption: String,
+        svg: String,
+    },
     Notes(Vec<String>),
 }
 
@@ -64,13 +70,23 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:20px}
 "#;
 
 fn is_num(s: &str) -> bool {
-    let t = s.trim().trim_end_matches('%').trim_end_matches(" mm").trim_end_matches(" kg");
-    !t.is_empty() && t.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+' | ' '))
+    let t = s
+        .trim()
+        .trim_end_matches('%')
+        .trim_end_matches(" mm")
+        .trim_end_matches(" kg");
+    !t.is_empty()
+        && t.chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+' | ' '))
 }
 
 impl Report {
     pub fn new(title: impl Into<String>, subtitle: impl Into<String>) -> Self {
-        Report { title: title.into(), subtitle: subtitle.into(), blocks: vec![] }
+        Report {
+            title: title.into(),
+            subtitle: subtitle.into(),
+            blocks: vec![],
+        }
     }
     pub fn push(&mut self, b: Block) -> &mut Self {
         self.blocks.push(b);
@@ -97,7 +113,12 @@ impl Report {
                 Block::Kpis(k) => {
                     o.push_str("<div class=\"kpis\">");
                     for (label, value) in k {
-                        let _ = write!(o, "<div class=\"kpi\"><b>{}</b><span>{}</span></div>", esc(value), esc(label));
+                        let _ = write!(
+                            o,
+                            "<div class=\"kpi\"><b>{}</b><span>{}</span></div>",
+                            esc(value),
+                            esc(label)
+                        );
                     }
                     o.push_str("</div>");
                 }
@@ -111,27 +132,45 @@ impl Report {
                 Block::Table { headers, rows } => {
                     let numeric: Vec<bool> = (0..headers.len())
                         .map(|c| {
-                            let vals: Vec<&String> = rows.iter().filter_map(|r| r.get(c)).filter(|v| !v.is_empty()).collect();
+                            let vals: Vec<&String> = rows
+                                .iter()
+                                .filter_map(|r| r.get(c))
+                                .filter(|v| !v.is_empty())
+                                .collect();
                             !vals.is_empty() && vals.iter().all(|v| is_num(v))
                         })
                         .collect();
                     o.push_str("<table><thead><tr>");
                     for (i, h) in headers.iter().enumerate() {
-                        let _ = write!(o, "<th{}>{}</th>", if numeric[i] { " class=\"num\"" } else { "" }, esc(h));
+                        let _ = write!(
+                            o,
+                            "<th{}>{}</th>",
+                            if numeric[i] { " class=\"num\"" } else { "" },
+                            esc(h)
+                        );
                     }
                     o.push_str("</tr></thead><tbody>");
                     for r in rows {
                         o.push_str("<tr>");
                         for (i, c) in r.iter().enumerate() {
                             let num = numeric.get(i).copied().unwrap_or(false);
-                            let _ = write!(o, "<td{}>{}</td>", if num { " class=\"num\"" } else { "" }, esc(c));
+                            let _ = write!(
+                                o,
+                                "<td{}>{}</td>",
+                                if num { " class=\"num\"" } else { "" },
+                                esc(c)
+                            );
                         }
                         o.push_str("</tr>");
                     }
                     o.push_str("</tbody></table>");
                 }
                 Block::Plate { caption, svg } => {
-                    let _ = write!(o, "<figure>{svg}<figcaption>{}</figcaption></figure>", esc(caption));
+                    let _ = write!(
+                        o,
+                        "<figure>{svg}<figcaption>{}</figcaption></figure>",
+                        esc(caption)
+                    );
                 }
                 Block::Notes(n) => {
                     if !n.is_empty() {
@@ -156,10 +195,21 @@ impl Report {
 
 /// The option table rows for pallet solutions.
 pub fn options_table(resp: &SolveResponse) -> Block {
-    let headers = ["#", "Per pallet", "TiHi", "Lagen", "Hoogte", "Gewicht", "Lucht", "Stapel gevuld", "Stabiliteit", "Kenmerken"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+    let headers = [
+        "#",
+        "Per pallet",
+        "TiHi",
+        "Lagen",
+        "Hoogte",
+        "Gewicht",
+        "Lucht",
+        "Stapel gevuld",
+        "Stabiliteit",
+        "Kenmerken",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
     let rows = resp
         .pallets
         .iter()
@@ -183,7 +233,11 @@ pub fn options_table(resp: &SolveResponse) -> Block {
 
 /// A full report for one new-format calculation (used by the API and the CLI).
 pub fn solve_report(req: &SolveRequest, resp: &SolveResponse) -> String {
-    let name = if req.product.name.is_empty() { "Berekening".to_string() } else { req.product.name.clone() };
+    let name = if req.product.name.is_empty() {
+        "Berekening".to_string()
+    } else {
+        req.product.name.clone()
+    };
     let d = req.product.dims;
     let mut r = Report::new(
         format!("StackBuilder: {name}"),
@@ -192,20 +246,34 @@ pub fn solve_report(req: &SolveRequest, resp: &SolveResponse) -> String {
             nl_auto(d.length, 1),
             nl_auto(d.width, 1),
             nl_auto(d.height, 1),
-            req.product.weight.map(|w| format!(", {} kg", nl_auto(w, 3))).unwrap_or_default()
+            req.product
+                .weight
+                .map(|w| format!(", {} kg", nl_auto(w, 3)))
+                .unwrap_or_default()
         ),
     );
     if !resp.ok || resp.pallets.is_empty() {
         r.push(Block::Heading("Geen oplossing".into()));
-        r.push(Block::Notes(resp.messages.iter().map(|m| m.text.clone()).collect()));
+        r.push(Block::Notes(
+            resp.messages.iter().map(|m| m.text.clone()).collect(),
+        ));
         return r.to_html();
     }
     let t = &resp.totals;
     let mut kpis = vec![
-        ("Stuks per pallet".to_string(), nl(t.units_per_pallet as f64, 0)),
-        ("Dozen per pallet".to_string(), nl(t.cases_per_pallet as f64, 0)),
+        (
+            "Stuks per pallet".to_string(),
+            nl(t.units_per_pallet as f64, 0),
+        ),
+        (
+            "Dozen per pallet".to_string(),
+            nl(t.cases_per_pallet as f64, 0),
+        ),
         ("Stuks per doos".to_string(), nl(t.units_per_case as f64, 0)),
-        ("Lucht verscheept".to_string(), format!("{}%", nl(t.air_shipped_pct, 1))),
+        (
+            "Lucht verscheept".to_string(),
+            format!("{}%", nl(t.air_shipped_pct, 1)),
+        ),
     ];
     if let Some(p) = t.pallets_per_container {
         kpis.push(("Pallets per container".into(), nl(p as f64, 0)));
@@ -226,16 +294,36 @@ pub fn solve_report(req: &SolveRequest, resp: &SolveResponse) -> String {
                 vec![
                     format!("{:?}", l.level).to_lowercase(),
                     l.name.clone(),
-                    format!("{} x {} x {}", nl_auto(l.dims.length, 1), nl_auto(l.dims.width, 1), nl_auto(l.dims.height, 1)),
+                    format!(
+                        "{} x {} x {}",
+                        nl_auto(l.dims.length, 1),
+                        nl_auto(l.dims.width, 1),
+                        nl_auto(l.dims.height, 1)
+                    ),
                     nl(l.units as f64, 0),
-                    if l.child_count > 0 { nl(l.child_count as f64, 0) } else { String::new() },
+                    if l.child_count > 0 {
+                        nl(l.child_count as f64, 0)
+                    } else {
+                        String::new()
+                    },
                     format!("{} kg", nl_auto(l.weight, 3)),
                     format!("{}%", nl(l.empty_space_pct, 1)),
                 ]
             })
             .collect();
         r.push(Block::Table {
-            headers: ["Niveau", "Naam", "Maat (mm)", "Stuks", "Inhoud", "Gewicht", "Lege ruimte"].iter().map(|s| s.to_string()).collect(),
+            headers: [
+                "Niveau",
+                "Naam",
+                "Maat (mm)",
+                "Stuks",
+                "Inhoud",
+                "Gewicht",
+                "Lege ruimte",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect(),
             rows,
         });
     }
@@ -243,15 +331,24 @@ pub fn solve_report(req: &SolveRequest, resp: &SolveResponse) -> String {
     r.push(options_table(resp));
     for p in resp.pallets.iter().take(3) {
         let v = Visual::pallet(p, &format!("Optie {}", p.rank));
-        r.push(Block::Plate { caption: format!("Optie {}: {}", p.rank, p.ti_hi), svg: v.plate_svg() });
+        r.push(Block::Plate {
+            caption: format!("Optie {}: {}", p.rank, p.ti_hi),
+            svg: v.plate_svg(),
+        });
     }
     if let Some(c) = &resp.container {
         r.push(Block::Heading("Container".into()));
         if let Some(v) = Visual::container_pallets(c, resp.pallets.first()) {
-            r.push(Block::Plate { caption: v.title.clone(), svg: v.plate_svg() });
+            r.push(Block::Plate {
+                caption: v.title.clone(),
+                svg: v.plate_svg(),
+            });
         }
         if let Some(v) = Visual::container_cases(c) {
-            r.push(Block::Plate { caption: v.title.clone(), svg: v.plate_svg() });
+            r.push(Block::Plate {
+                caption: v.title.clone(),
+                svg: v.plate_svg(),
+            });
         }
     }
     if !resp.suggestions.is_empty() {
@@ -259,11 +356,25 @@ pub fn solve_report(req: &SolveRequest, resp: &SolveResponse) -> String {
         let rows = resp
             .suggestions
             .iter()
-            .map(|s| vec![s.text.clone(), format!("{}%", nl(s.gain_pct, 1)), s.detail.clone()])
+            .map(|s| {
+                vec![
+                    s.text.clone(),
+                    format!("{}%", nl(s.gain_pct, 1)),
+                    s.detail.clone(),
+                ]
+            })
             .collect();
-        r.push(Block::Table { headers: vec!["Voorstel".into(), "Winst".into(), "Resultaat".into()], rows });
+        r.push(Block::Table {
+            headers: vec!["Voorstel".into(), "Winst".into(), "Resultaat".into()],
+            rows,
+        });
     }
-    let notes: Vec<String> = resp.messages.iter().filter(|m| m.level != "info").map(|m| m.text.clone()).collect();
+    let notes: Vec<String> = resp
+        .messages
+        .iter()
+        .filter(|m| m.level != "info")
+        .map(|m| m.text.clone())
+        .collect();
     if !notes.is_empty() {
         r.push(Block::Heading("Meldingen".into()));
         r.push(Block::Notes(notes));

@@ -149,11 +149,12 @@ export function createViewer(host, hooks = {}) {
   let moving = false;
   let lastMove = 0;
   let slowFrames = 0;
-  const clock = new THREE.Clock();
+  let lastFrame = performance.now();
   function frame() {
     requestAnimationFrame(frame);
-    const dt = clock.getDelta();
     const now = performance.now();
+    const dt = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000)); // seconds, clamped after tab switches
+    lastFrame = now;
     if (controls.update(dt)) { moving = true; lastMove = now; needs = Math.max(needs, 1); }
     else if (moving && now - lastMove > 140) { moving = false; needs = Math.max(needs, 1); }
     for (const tw of [...tweens]) {

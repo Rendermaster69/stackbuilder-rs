@@ -31,10 +31,35 @@ fn local_host(host: &str) -> bool {
     let h = if let Some(rest) = host.strip_prefix('[') {
         rest.split(']').next().unwrap_or("")
     } else {
-        host.rsplit_once(':').map(|(h, p)| if p.chars().all(|c| c.is_ascii_digit()) { h } else { host }).unwrap_or(host)
+        host.rsplit_once(':')
+            .map(|(h, p)| {
+                if p.chars().all(|c| c.is_ascii_digit()) {
+                    h
+                } else {
+                    host
+                }
+            })
+            .unwrap_or(host)
     };
     let h = h.to_ascii_lowercase();
-    h == "localhost" || h == "127.0.0.1" || h == "::1" || h.ends_with(".localhost") || h.starts_with("127.")
+    h == "localhost"
+        || h == "127.0.0.1"
+        || h == "::1"
+        || h.ends_with(".localhost")
+        || h.starts_with("127.")
+}
+
+/// Origin of a browser request that may change data on an open loopback server: the page
+/// itself, another local page, or the desktop webview. Blocks cross-site form posts (CSRF) to a
+/// local server that runs without a token.
+fn local_origin(origin: &str) -> bool {
+    let Some((scheme, rest)) = origin.split_once("://") else {
+        return false;
+    };
+    if !matches!(scheme, "http" | "https" | "tauri") {
+        return false;
+    }
+    local_host(rest.split('/').next().unwrap_or(""))
 }
 
 fn credentials_of(req: &Request) -> Vec<String> {
@@ -46,7 +71,10 @@ fn credentials_of(req: &Request) -> Vec<String> {
         }
     }
     if let Some(v) = h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
-        if let Some(t) = v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")) {
+        if let Some(t) = v
+            .strip_prefix("Bearer ")
+            .or_else(|| v.strip_prefix("bearer "))
+        {
             out.push(t.trim().to_string());
         }
     }
@@ -63,18 +91,54 @@ fn credentials_of(req: &Request) -> Vec<String> {
 pub async fn require_auth(State(st): State<AppState>, req: Request, next: Next) -> Response {
     let sec = &st.inner.security;
     if sec.loopback {
-        if let Some(host) = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()) {
+        if let Some(host) = req
+            .headers()
+            .get(header::HOST)
+            .and_then(|v| v.to_str().ok())
+        {
             if !local_host(host) {
-                return ApiError::new(StatusCode::FORBIDDEN, "forbiddenHost", format!("host '{host}' is not allowed on a local server"))
-                    .into_response();
+                return ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "forbiddenHost",
+                    format!("host '{host}' is not allowed on a local server"),
+                )
+                .into_response();
             }
         }
     }
-    if req.method() == Method::OPTIONS || is_public(req.uri().path()) || sec.credentials.is_empty() {
+    // Without credentials nothing stops a foreign web page from posting to a local server, so
+    // only then the Origin is checked (with a token or API key a forged request cannot pass).
+    let open_local = sec.loopback && sec.credentials.is_empty();
+    if open_local && !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS) {
+        if let Some(origin) = req
+            .headers()
+            .get(header::ORIGIN)
+            .and_then(|v| v.to_str().ok())
+        {
+            let configured = sec
+                .allowed_origins
+                .iter()
+                .any(|o| o == "*" || o == origin.trim_end_matches('/'));
+            if !local_origin(origin) && !configured {
+                return ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "forbiddenOrigin",
+                    format!("origin '{origin}' may not change data on a local server"),
+                )
+                .into_response();
+            }
+        }
+    }
+    if req.method() == Method::OPTIONS || is_public(req.uri().path()) || sec.credentials.is_empty()
+    {
         return next.run(req).await;
     }
     let given = credentials_of(&req);
-    let ok = given.iter().any(|g| sec.credentials.iter().any(|c| ct_eq(g.as_bytes(), c.as_bytes())));
+    let ok = given.iter().any(|g| {
+        sec.credentials
+            .iter()
+            .any(|c| ct_eq(g.as_bytes(), c.as_bytes()))
+    });
     if ok {
         next.run(req).await
     } else {
@@ -84,7 +148,10 @@ pub async fn require_auth(State(st): State<AppState>, req: Request, next: Next) 
             "invalid API key or token"
         };
         let mut r = ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", msg).into_response();
-        r.headers_mut().insert(header::WWW_AUTHENTICATE, header::HeaderValue::from_static("Bearer"));
+        r.headers_mut().insert(
+            header::WWW_AUTHENTICATE,
+            header::HeaderValue::from_static("Bearer"),
+        );
         r
     }
 }
@@ -101,6 +168,11 @@ mod tests {
         assert!(local_host("tauri.localhost"));
         assert!(!local_host("evil.example.com"));
         assert!(!local_host("192.168.1.10:7878"));
+        assert!(local_origin("http://127.0.0.1:7878"));
+        assert!(local_origin("tauri://localhost"));
+        assert!(local_origin("http://tauri.localhost"));
+        assert!(!local_origin("https://evil.example.com"));
+        assert!(!local_origin("null"));
     }
 
     #[test]

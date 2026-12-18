@@ -1,0 +1,263 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "StackBuilder RS API",
+    "version": "0.0.0",
+    "summary": "Pallet / container loading optimizer (mm, kg, camelCase JSON).",
+    "description": "Units: millimetres and kilograms. JSON fields are camelCase. Errors: {\"ok\": false, \"error\": {\"status\", \"code\", \"message\"}, \"messages\": [...]}. See docs/API.md."
+  },
+  "servers": [{ "url": "/" }],
+  "security": [{ "apiKey": [] }, { "bearer": [] }, { "localToken": [] }],
+  "tags": [
+    { "name": "info" }, { "name": "solve" }, { "name": "data" }, { "name": "calculations" },
+    { "name": "batch" }, { "name": "export" }, { "name": "webhooks" }, { "name": "legacy" }
+  ],
+  "paths": {
+    "/api/v1/health": {
+      "get": { "tags": ["info"], "summary": "Liveness (no credentials needed)", "security": [],
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Health" } } } } } }
+    },
+    "/api/v1/version": {
+      "get": { "tags": ["info"], "summary": "Version, engine, auth mode, limits, formats",
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object" } } } }, "401": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/v1/openapi.json": {
+      "get": { "tags": ["info"], "summary": "This document", "security": [], "responses": { "200": { "description": "OpenAPI 3.1" } } }
+    },
+    "/api/v1/solve": {
+      "post": { "tags": ["solve"], "summary": "Solve one request",
+        "description": "Always 200 with a SolveResponse; ok=false (with messages) when the input is invalid or nothing fits. Fields in `extra` (e.g. externalId) are echoed in the response.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SolveRequest" },
+          "example": { "product": { "name": "Knuffel beer", "length": 385, "width": 285, "height": 230, "weight": 6.4 }, "pallet": "EUR", "container": "40HC", "extra": { "externalId": "DEAL-1042" } } } } },
+        "responses": { "200": { "description": "Result", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SolveResponse" } } } },
+          "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/v1/solve-many": {
+      "post": { "tags": ["solve"], "summary": "Solve many requests in parallel (max 10000)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "oneOf": [
+          { "type": "array", "items": { "$ref": "#/components/schemas/SolveRequest" } },
+          { "type": "object", "properties": { "requests": { "type": "array", "items": { "$ref": "#/components/schemas/SolveRequest" } } } } ] } } } },
+        "responses": { "200": { "description": "Results in request order", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/SolveResponse" } } } } },
+          "400": { "$ref": "#/components/responses/Error" }, "413": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/v1/presets": {
+      "get": { "tags": ["data"], "summary": "Pallets, containers/trucks and board grades",
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Presets" } } } } } }
+    },
+    "/api/v1/profiles": {
+      "get": { "tags": ["data"], "summary": "Customer profiles (klanten.json format)",
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CustomerBook" } } } } } },
+      "put": { "tags": ["data"], "summary": "Replace the customer profiles",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CustomerBook" } } } },
+        "responses": { "200": { "description": "Saved", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CustomerBook" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/v1/settings": {
+      "get": { "tags": ["data"], "summary": "Settings (webhookSecret masked)",
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Settings" } } } } } },
+      "put": { "tags": ["data"], "summary": "Update settings (merge: omitted fields keep their value; \"********\" keeps the secret)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Settings" } } } },
+        "responses": { "200": { "description": "Saved", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Settings" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/v1/products": {
+      "get": { "tags": ["data"], "summary": "Product library",
+        "parameters": [ { "name": "q", "in": "query", "schema": { "type": "string" }, "description": "Search in id, name, sku" },
+          { "name": "customer", "in": "query", "schema": { "type": "string" } } ],
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/ProductRecord" } } } } } } },
+      "post": { "tags": ["data"], "summary": "Create a product (id from body, sku or generated)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductRecord" } } } },
+        "responses": { "201": { "description": "Created (Location header)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductRecord" } } } },
+          "400": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/v1/products/{id}": {
+      "parameters": [ { "$ref": "#/components/parameters/Id" } ],
+      "get": { "tags": ["data"], "summary": "One product", "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductRecord" } } } }, "404": { "$ref": "#/components/responses/Error" } } },
+      "put": { "tags": ["data"], "summary": "Create or replace",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductRecord" } } } },
+        "responses": { "200": { "description": "Replaced" }, "201": { "description": "Created" }, "400": { "$ref": "#/components/responses/Error" } } },
+      "delete": { "tags": ["data"], "summary": "Delete", "responses": { "204": { "description": "Deleted" }, "404": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/v1/products/{id}/solve": {
+      "parameters": [ { "$ref": "#/components/parameters/Id" } ],
+      "post": { "tags": ["solve"], "summary": "Solve a stored product; optional body overrides request fields",
+        "requestBody": { "required": false, "content": { "application/json": { "schema": { "type": "object" }, "example": { "container": "40HC", "quantity": 1200 } } } },
+        "responses": { "200": { "description": "Result", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SolveResponse" } } } }, "404": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/v1/calculations": {
+      "get": { "tags": ["calculations"], "summary": "Stored calculations, newest first",
+        "parameters": [ { "name": "externalId", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 100, "maximum": 1000 } } ],
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object",
+          "properties": { "count": { "type": "integer" }, "items": { "type": "array", "items": { "$ref": "#/components/schemas/CalcSummary" } } } } } } } } },
+      "post": { "tags": ["calculations"], "summary": "Solve and store (idempotent); fires the webhook",
+        "description": "Same Idempotency-Key, or same externalId with an identical request: the stored calculation comes back with 200 and header idempotent-replayed: true. Otherwise 201 + Location.",
+        "parameters": [ { "name": "Idempotency-Key", "in": "header", "schema": { "type": "string", "maxLength": 200 } } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "oneOf": [ { "$ref": "#/components/schemas/CalculationInput" }, { "$ref": "#/components/schemas/SolveRequest" } ] },
+          "example": { "externalId": "DEAL-1042", "name": "Puzzel 1000", "meta": { "owner": "sales" }, "request": { "product": { "length": 310, "width": 230, "height": 240, "weight": 7.1 }, "container": "40HC" } } } } },
+        "responses": { "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Calculation" } } } },
+          "200": { "description": "Replayed (idempotent)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Calculation" } } } },
+          "400": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/v1/calculations/{id}": {
+      "parameters": [ { "$ref": "#/components/parameters/Id" } ],
+      "get": { "tags": ["calculations"], "summary": "One stored calculation (request + response)",
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Calculation" } } } }, "404": { "$ref": "#/components/responses/Error" } } },
+      "delete": { "tags": ["calculations"], "summary": "Delete", "responses": { "204": { "description": "Deleted" }, "404": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/v1/calculations/{id}/export/{format}": {
+      "parameters": [ { "$ref": "#/components/parameters/Id" }, { "$ref": "#/components/parameters/Format" },
+        { "$ref": "#/components/parameters/Target" }, { "$ref": "#/components/parameters/Option" }, { "$ref": "#/components/parameters/View" } ],
+      "get": { "tags": ["export", "calculations"], "summary": "Export a stored calculation (no re-solve)",
+        "responses": { "200": { "$ref": "#/components/responses/File" }, "404": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/v1/export/{format}": {
+      "parameters": [ { "$ref": "#/components/parameters/Format" }, { "$ref": "#/components/parameters/Target" },
+        { "$ref": "#/components/parameters/Option" }, { "$ref": "#/components/parameters/View" },
+        { "name": "scale", "in": "query", "schema": { "type": "number", "default": 1 }, "description": "PNG scale 0.25-4" },
+        { "name": "download", "in": "query", "schema": { "type": "boolean" }, "description": "Content-Disposition attachment for svg/png/html" } ],
+      "post": { "tags": ["export"], "summary": "Solve (unless a response is given) and export",
+        "description": "Body: a SolveRequest, an array of them, {\"items\": [...]}, or items {\"request\", \"response\"}. xlsx/csv/json take many items; html/svg/png/sbcli exactly one.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": ["object", "array"] } } } },
+        "responses": { "200": { "$ref": "#/components/responses/File" }, "400": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/v1/batch": {
+      "post": { "tags": ["batch"], "summary": "Excel/CSV article list -> results + xlsx download",
+        "requestBody": { "required": true, "content": {
+          "multipart/form-data": { "schema": { "type": "object", "required": ["file"], "properties": {
+            "file": { "type": "string", "contentMediaType": "application/octet-stream" },
+            "defaults": { "type": "string", "description": "JSON SolveRequest without product (pallet, container, customer, constraints...)" },
+            "sheet": { "type": "string" }, "units": { "type": "string", "enum": ["auto", "mm", "cm", "m"] },
+            "columns": { "type": "string", "description": "JSON map field -> header text" } } } },
+          "text/csv": { "schema": { "type": "string" } },
+          "application/octet-stream": { "schema": { "type": "string", "contentMediaType": "application/octet-stream" } } } },
+        "responses": { "200": { "description": "Results", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchResult" } } } },
+          "400": { "$ref": "#/components/responses/Error" }, "422": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/v1/batch/{id}/{file}": {
+      "parameters": [ { "$ref": "#/components/parameters/Id" },
+        { "name": "file", "in": "path", "required": true, "schema": { "type": "string", "enum": ["results.xlsx", "results.csv", "results.json"] } } ],
+      "get": { "tags": ["batch"], "summary": "Download a batch result (kept 7 days)", "responses": { "200": { "$ref": "#/components/responses/File" }, "404": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/v1/sbcli": {
+      "post": { "tags": ["legacy"], "summary": "Old plugin (sbcli.exe) request -> same JSON response",
+        "parameters": [ { "name": "files", "in": "query", "schema": { "type": "boolean", "default": true }, "description": "Write the output folder (images, report)" } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object" },
+          "example": { "mode": "pallet", "product": { "name": "RT-1001 Knuffel", "length": 385, "width": 285, "height": 230, "weight": 6.4 }, "pallet": "EUR", "maxHeight": 1800 } } } },
+        "responses": { "200": { "description": "Plugin-shaped JSON (ok=false with error/hint on failure)", "content": { "application/json": { "schema": { "type": "object" } } } } } }
+    },
+    "/api/v1/webhooks": {
+      "get": { "tags": ["webhooks"], "summary": "Webhook configuration", "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Webhook" } } } } } },
+      "put": { "tags": ["webhooks"], "summary": "Set url / secret (url null switches off)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": { "url": { "type": ["string", "null"] }, "secret": { "type": ["string", "null"] } } } } } },
+        "responses": { "200": { "description": "Saved", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Webhook" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/v1/webhooks/test": {
+      "post": { "tags": ["webhooks"], "summary": "Send a ping event to the configured URL",
+        "responses": { "200": { "description": "Outcome", "content": { "application/json": { "schema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "status": { "type": "integer" }, "error": { "type": "string" } } } } } },
+          "400": { "$ref": "#/components/responses/Error" } } }
+    }
+  },
+  "webhooks": {
+    "calculation.created": {
+      "post": { "summary": "Sent for every new stored calculation (up to 4 attempts)",
+        "parameters": [ { "name": "X-SB-Event", "in": "header", "schema": { "type": "string" } },
+          { "name": "X-SB-Delivery", "in": "header", "schema": { "type": "string" }, "description": "Same across retries" },
+          { "name": "X-SB-Signature", "in": "header", "schema": { "type": "string" }, "description": "sha256=<hex HMAC-SHA256 of the raw body with webhookSecret>" } ],
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": {
+          "event": { "type": "string" }, "deliveryId": { "type": "string" }, "sentAt": { "type": "string", "format": "date-time" },
+          "calculation": { "$ref": "#/components/schemas/Calculation" } } } } } },
+        "responses": { "200": { "description": "Any 2xx acknowledges" } } }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKey": { "type": "apiKey", "in": "header", "name": "x-api-key" },
+      "bearer": { "type": "http", "scheme": "bearer" },
+      "localToken": { "type": "apiKey", "in": "header", "name": "x-sb-token", "description": "Desktop app token; also accepted as ?token=" }
+    },
+    "parameters": {
+      "Id": { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$" } },
+      "Format": { "name": "format", "in": "path", "required": true, "schema": { "type": "string", "enum": ["xlsx", "csv", "json", "html", "svg", "png", "sbcli"] } },
+      "Target": { "name": "target", "in": "query", "schema": { "type": "string", "enum": ["pallet", "containerPallets", "containerCases"], "default": "pallet" } },
+      "Option": { "name": "option", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 }, "description": "Pallet option (1 = recommended)" },
+      "View": { "name": "view", "in": "query", "schema": { "type": "string", "enum": ["plate", "iso", "front", "side", "top", "thumb"], "default": "plate" } }
+    },
+    "responses": {
+      "Error": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "File": { "description": "File (xlsx, csv, html, svg, png) or JSON", "content": {
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}, "text/csv": {}, "text/html": {}, "image/svg+xml": {}, "image/png": {}, "application/json": {} } }
+    },
+    "schemas": {
+      "Error": { "type": "object", "required": ["ok", "error"], "properties": {
+        "ok": { "const": false },
+        "error": { "type": "object", "properties": { "status": { "type": "integer" }, "code": { "type": "string" }, "message": { "type": "string" } } },
+        "messages": { "type": "array", "items": { "$ref": "#/components/schemas/Message" } } } },
+      "Message": { "type": "object", "properties": { "level": { "type": "string", "enum": ["info", "warning", "error"] }, "code": { "type": "string" }, "text": { "type": "string" } } },
+      "Health": { "type": "object", "properties": { "ok": { "type": "boolean" }, "status": { "type": "string" }, "engine": { "type": "string" }, "version": { "type": "string" }, "uptimeS": { "type": "integer" } } },
+      "Dims": { "type": "object", "required": ["length", "width", "height"], "properties": { "length": { "type": "number" }, "width": { "type": "number" }, "height": { "type": "number" } } },
+      "Product": { "type": "object", "required": ["length", "width", "height"], "properties": {
+        "name": { "type": "string" }, "sku": { "type": ["string", "null"] },
+        "length": { "type": "number", "description": "mm" }, "width": { "type": "number" }, "height": { "type": "number" },
+        "weight": { "type": ["number", "null"], "description": "kg gross per unit" },
+        "orientations": { "description": "\"upright\", \"all\" or [x, y, z] booleans" },
+        "color": { "type": ["string", "null"] }, "extra": { "type": "object" } } },
+      "SolveRequest": { "type": "object", "required": ["product"], "additionalProperties": true, "properties": {
+        "product": { "$ref": "#/components/schemas/Product" },
+        "blister": { "type": ["object", "null"] }, "inner": { "type": ["object", "null"] }, "outer": { "type": ["object", "null"], "description": "Shipping case: dims or count" },
+        "pallet": { "description": "Preset id (EUR, EUR2, EUR6, UK, US, CHEP, ...) or {length,width,height,weight,maxLoad}" },
+        "container": { "description": "Preset id (20ft, 40ft, 40HC, 45HC, trailer, ...) or {length,width,height,maxPayload}" },
+        "customer": { "type": ["string", "null"] },
+        "constraints": { "type": "object", "properties": { "maxHeight": { "type": "number" }, "maxWeight": { "type": "number" }, "overhang": {}, "uprightOnly": { "type": "boolean" }, "maxLayers": { "type": "integer" }, "maxCount": { "type": "integer" } } },
+        "margins": { "type": ["object", "null"] }, "priority": { "description": "\"count\", \"air\", \"stability\", ... or weights" },
+        "quantity": { "type": ["integer", "null"] }, "costs": { "type": "object" }, "top": { "type": ["integer", "null"] },
+        "suggest": { "type": ["object", "null"] },
+        "extra": { "type": "object", "description": "Carried through to the response (externalId, crmId, ...)" } } },
+      "SolveResponse": { "type": "object", "properties": {
+        "ok": { "type": "boolean" }, "engine": { "type": "string" },
+        "chain": { "type": "array", "items": { "type": "object" } },
+        "pallets": { "type": "array", "items": { "type": "object", "properties": { "rank": { "type": "integer" }, "count": { "type": "integer" }, "units": { "type": "integer" }, "tiHi": { "type": "string" }, "layers": { "type": "integer" }, "totalHeight": { "type": "number" }, "totalWeight": { "type": "number" }, "airPct": { "type": "number" } } } },
+        "container": { "type": ["object", "null"] },
+        "totals": { "type": "object", "properties": { "unitsPerCase": { "type": "integer" }, "casesPerPallet": { "type": "integer" }, "unitsPerPallet": { "type": "integer" }, "palletsPerContainer": { "type": ["integer", "null"] }, "unitsPerContainerPallets": { "type": ["integer", "null"] }, "airShippedPct": { "type": "number" } } },
+        "alternatives": { "type": "array" }, "suggestions": { "type": "array" },
+        "messages": { "type": "array", "items": { "$ref": "#/components/schemas/Message" } },
+        "resolved": { "type": "object" }, "elapsedMs": { "type": "number" }, "extra": { "type": "object" } } },
+      "Presets": { "type": "object", "properties": { "pallets": { "type": "array" }, "containers": { "type": "array" }, "flutes": { "type": "array" } } },
+      "CustomerBook": { "type": "object", "required": ["klanten"], "properties": { "_uitleg": { "type": "string" },
+        "klanten": { "type": "object", "additionalProperties": { "type": "object", "properties": {
+          "pallet": { "type": ["string", "null"] }, "maxHeight": { "type": ["number", "null"] }, "maxWeight": { "type": ["number", "null"] }, "overhang": {},
+          "uprightOnly": { "type": ["boolean", "null"] }, "maxLayers": { "type": ["integer", "null"] }, "container": { "type": ["string", "null"] },
+          "margins": { "type": ["object", "null"] }, "notes": { "type": "array", "items": { "type": "string" } } } } } } },
+      "Settings": { "type": "object", "additionalProperties": true, "properties": {
+        "companyName": { "type": "string" }, "language": { "type": "string", "enum": ["nl", "en"] }, "units": { "type": "string" },
+        "margins": { "type": "object" }, "defaultPallet": { "type": ["string", "null"] }, "defaultContainer": { "type": ["string", "null"] },
+        "defaultCustomer": { "type": ["string", "null"] }, "defaultMaxHeight": { "type": ["number", "null"] }, "costs": { "type": "object" },
+        "webhookUrl": { "type": ["string", "null"] }, "webhookSecret": { "type": ["string", "null"], "description": "Returned as ********" } } },
+      "ProductRecord": { "type": "object", "required": ["product"], "properties": {
+        "id": { "type": "string" }, "name": { "type": "string" }, "sku": { "type": ["string", "null"] },
+        "product": { "$ref": "#/components/schemas/Product" }, "blister": {}, "inner": {}, "outer": {},
+        "customer": { "type": ["string", "null"] }, "pallet": {}, "container": {}, "notes": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } }, "extra": { "type": "object" },
+        "createdAt": { "type": "string" }, "updatedAt": { "type": "string" } } },
+      "CalculationInput": { "type": "object", "properties": {
+        "request": { "$ref": "#/components/schemas/SolveRequest" }, "productId": { "type": "string" },
+        "externalId": { "type": "string", "maxLength": 200 }, "name": { "type": "string" }, "idempotencyKey": { "type": "string" },
+        "meta": { "type": "object" } } },
+      "Calculation": { "type": "object", "properties": {
+        "id": { "type": "string" }, "externalId": { "type": ["string", "null"] }, "idempotencyKey": { "type": ["string", "null"] },
+        "name": { "type": ["string", "null"] }, "createdAt": { "type": "string", "format": "date-time" },
+        "request": { "$ref": "#/components/schemas/SolveRequest" }, "response": { "$ref": "#/components/schemas/SolveResponse" }, "meta": { "type": "object" } } },
+      "CalcSummary": { "type": "object", "properties": {
+        "id": { "type": "string" }, "externalId": { "type": ["string", "null"] }, "name": { "type": ["string", "null"] }, "createdAt": { "type": "string" },
+        "ok": { "type": "boolean" }, "unitsPerPallet": { "type": "integer" }, "casesPerPallet": { "type": "integer" }, "tiHi": { "type": ["string", "null"] },
+        "palletsPerContainer": { "type": ["integer", "null"] } } },
+      "BatchResult": { "type": "object", "properties": {
+        "id": { "type": "string" }, "count": { "type": "integer" }, "okCount": { "type": "integer" },
+        "results": { "type": "array", "items": { "$ref": "#/components/schemas/SolveResponse" } },
+        "requests": { "type": "array", "items": { "$ref": "#/components/schemas/SolveRequest" } },
+        "rows": { "type": "array", "items": { "type": "integer" } },
+        "errors": { "type": "array", "items": { "type": "object", "properties": { "row": { "type": "integer" }, "message": { "type": "string" } } } },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "downloadUrl": { "type": "string" }, "csvUrl": { "type": "string" }, "jsonUrl": { "type": "string" }, "elapsedMs": { "type": "number" } } },
+      "Webhook": { "type": "object", "properties": { "url": { "type": ["string", "null"] }, "secretSet": { "type": "boolean" }, "events": { "type": "array", "items": { "type": "string" } } } }
+    }
+  }
+}

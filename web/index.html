@@ -71,10 +71,19 @@
       <div class="menu-wrap">
         <button id="btnExport" class="btn primary" aria-haspopup="menu"><svg class="ic"><use href="#i-down"/></svg><span data-i18n="export">Export</span></button>
         <div id="exportMenu" class="menu glass" role="menu" hidden>
-          <button role="menuitem" data-export="png" data-i18n="pngExport">Afbeelding (PNG)</button>
-          <button role="menuitem" data-export="report" data-i18n="report">Rapport (print/PDF)</button>
-          <button role="menuitem" data-export="json" data-i18n="jsonExport">JSON</button>
-          <button role="menuitem" data-export="copy" data-i18n="copyLink">API-request kopiëren</button>
+          <div class="menu-label" data-i18n="exportLocal">In de browser</div>
+          <button role="menuitem" data-export="png"><svg class="ic"><use href="#i-iso"/></svg><span data-i18n="pngExport">3D-afbeelding (PNG)</span></button>
+          <button role="menuitem" data-export="report"><svg class="ic"><use href="#i-file"/></svg><span data-i18n="report">Rapport (print/PDF)</span></button>
+          <div class="menu-label"><span data-i18n="exportServer">Via de server</span><span class="menu-note" id="exportNote" data-i18n="serverOnly" hidden>alleen met server</span></div>
+          <button role="menuitem" data-export="xlsx" data-server><svg class="ic"><use href="#i-file"/></svg><span>Excel (.xlsx)</span></button>
+          <button role="menuitem" data-export="csv" data-server><svg class="ic"><use href="#i-file"/></svg><span>CSV</span></button>
+          <button role="menuitem" data-export="svg" data-server><svg class="ic"><use href="#i-top"/></svg><span data-i18n="svgExport">Stapelschema (SVG)</span></button>
+          <button role="menuitem" data-export="srvpng" data-server><svg class="ic"><use href="#i-top"/></svg><span data-i18n="srvPngExport">Stapelschema (PNG)</span></button>
+          <button role="menuitem" data-export="srvreport" data-server><svg class="ic"><use href="#i-file"/></svg><span data-i18n="htmlReport">Rapport (HTML)</span></button>
+          <button role="menuitem" data-export="legacy" data-server><svg class="ic"><use href="#i-file"/></svg><span data-i18n="legacyExport">Legacy JSON (sbcli)</span></button>
+          <div class="menu-sep"></div>
+          <button role="menuitem" data-export="json"><svg class="ic"><use href="#i-down"/></svg><span data-i18n="jsonExport">JSON (request + response)</span></button>
+          <button role="menuitem" data-export="copy"><svg class="ic"><use href="#i-down"/></svg><span data-i18n="copyLink">API-request kopiëren</span></button>
         </div>
       </div>
     </div>
@@ -83,7 +92,7 @@
   <!-- ===================== input card ===================== -->
   <aside id="inputCard" class="panel left glass" aria-label="input">
     <div class="panel-scroll">
-      <section class="sec">
+      <section class="sec hero-sec">
         <div class="sec-head"><span class="sec-title" data-i18n="product">Product</span><span class="hint" data-i18n="dimsLWH">L × B × H</span></div>
         <div class="dims-input" id="pDims">
           <input inputmode="decimal" id="pL" aria-label="L" autocomplete="off">
@@ -94,103 +103,178 @@
           <span class="unit u-len">mm</span>
         </div>
         <div class="row">
-          <label for="pWeight" data-i18n="weight">Gewicht</label>
+          <label for="pWeight"><span data-i18n="weight">Gewicht</span> <span class="optional" data-i18n="optional">optioneel</span></label>
           <div class="field sm"><input inputmode="decimal" id="pWeight" data-i18n-ph="auto" autocomplete="off"><span class="unit">kg</span></div>
         </div>
-      </section>
-
-      <section class="sec levels">
-        <div class="lvl" data-lvl="blister">
-          <label class="switch"><input type="checkbox" id="blOn"><span></span></label>
-          <span class="lvl-name" data-i18n="blister">Blister</span>
-          <div class="field xs"><input id="blCount" inputmode="numeric" placeholder="1" autocomplete="off"></div>
-          <span class="per" data-i18n="perBlister">st./blister</span>
-        </div>
-        <div class="lvl" data-lvl="inner">
-          <label class="switch"><input type="checkbox" id="inOn"><span></span></label>
-          <span class="lvl-name" data-i18n="inner">Inner</span>
-          <div class="field xs"><input id="inCount" data-i18n-ph="auto" autocomplete="off"></div>
-          <span class="per" data-i18n="perInner">per inner</span>
-        </div>
-        <div class="lvl" data-lvl="outer">
-          <label class="switch"><input type="checkbox" id="ouOn"><span></span></label>
-          <span class="lvl-name" data-i18n="outer">Omdoos</span>
-          <div class="field xs"><input id="ouCount" data-i18n-ph="auto" autocomplete="off"></div>
-          <span class="per" data-i18n="perOuter">per omdoos</span>
-        </div>
-      </section>
-
-      <section class="sec pickers">
-        <label class="pick"><span data-i18n="pallet">Pallet</span><select id="selPallet"></select></label>
-        <label class="pick"><span data-i18n="container">Container</span><select id="selContainer"></select></label>
-        <label class="pick"><span data-i18n="customer">Klant</span><select id="selCustomer"></select></label>
-        <div id="customerNotes" class="notes" hidden></div>
-      </section>
-
-      <section class="sec">
-        <div class="sec-head"><span class="sec-title" data-i18n="priority">Prioriteit</span></div>
-        <div class="chips" id="prioChips" data-i18n-title="prioHint">
-          <button class="chip" data-prio="smart" data-i18n="prioSmart">Slim</button>
-          <button class="chip" data-prio="count" data-i18n="prioCount">Aantal</button>
-          <button class="chip" data-prio="air" data-i18n="prioAir">Minste lucht</button>
-          <button class="chip" data-prio="stability" data-i18n="prioStability">Stabiel</button>
-          <button class="chip" data-prio="simple" data-i18n="prioSimple">Eenvoudig</button>
-        </div>
+        <div id="chainSum" class="chain-sum" aria-label="chain"></div>
       </section>
 
       <details class="more" id="more">
-        <summary><span class="plus">+</span> <span data-i18n="more">Meer</span></summary>
+        <summary><span class="plus" aria-hidden="true">+</span><span data-i18n="moreOptions">Meer opties</span><span class="more-badge" id="moreBadge" hidden></span></summary>
         <div class="more-body">
-          <div class="grp">
-            <div class="grp-title" data-i18n="secProduct">Product</div>
-            <div class="row"><label for="pName" data-i18n="name">Naam</label><div class="field"><input id="pName" autocomplete="off"></div></div>
-            <div class="row"><label for="pSku" data-i18n="sku">Artikelnr.</label><div class="field"><input id="pSku" autocomplete="off"></div></div>
-            <div class="row"><label for="pColor" data-i18n="color">Kleur</label><div class="field color"><input type="color" id="pColor"><div class="swatches" id="swatches"></div></div></div>
-            <div class="row"><label data-i18n="orientations">Oriëntatie</label>
-              <div class="seg sm" id="orientSeg"><button data-or="all" data-i18n="orAll">Alle</button><button data-or="upright" data-i18n="orUpright">Rechtop</button><button data-or="flat" data-i18n="orFlat">Plat</button></div></div>
-            <div class="row"><label data-i18n="shape">Vorm</label>
-              <div class="seg sm" id="shapeSeg"><button data-shape="box" data-i18n="shapeBox">Doos</button><button data-shape="cylinder" data-i18n="shapeCylinder">Cilinder</button><button data-shape="bag" data-i18n="shapeBag">Zak</button></div></div>
-          </div>
-          <div class="grp">
-            <div class="grp-title" data-i18n="secBlister">Blister</div>
-            <div class="row"><label for="blHang" data-i18n="hangTab">Ophangoog</label><label class="switch"><input type="checkbox" id="blHang"><span></span></label></div>
-            <div class="row"><label for="blHeader" data-i18n="headerHeight">Kopkaart</label><div class="field sm"><input id="blHeader" inputmode="decimal"><span class="unit u-len">mm</span></div></div>
-            <div class="row"><label for="blCard" data-i18n="cardThickness">Kaartdikte</label><div class="field sm"><input id="blCard" inputmode="decimal"><span class="unit">mm</span></div></div>
-            <div class="row col"><label data-i18n="fixedDims">Vaste maat</label><div class="dims-input sm" data-dims="blister"><input inputmode="decimal" data-k="length" data-i18n-ph="auto"><span class="x">×</span><input inputmode="decimal" data-k="width" data-i18n-ph="auto"><span class="x">×</span><input inputmode="decimal" data-k="height" data-i18n-ph="auto"><span class="unit u-len">mm</span></div></div>
-          </div>
-          <div class="grp">
-            <div class="grp-title" data-i18n="secCases">Inner &amp; omdoos</div>
-            <div class="row col"><label data-i18n="innerDims">Inner vaste maat</label><div class="dims-input sm" data-dims="inner"><input inputmode="decimal" data-k="length" data-i18n-ph="auto"><span class="x">×</span><input inputmode="decimal" data-k="width" data-i18n-ph="auto"><span class="x">×</span><input inputmode="decimal" data-k="height" data-i18n-ph="auto"><span class="unit u-len">mm</span></div></div>
-            <div class="row col"><label data-i18n="outerDims">Omdoos vaste maat</label><div class="dims-input sm" data-dims="outer"><input inputmode="decimal" data-k="length" data-i18n-ph="auto"><span class="x">×</span><input inputmode="decimal" data-k="width" data-i18n-ph="auto"><span class="x">×</span><input inputmode="decimal" data-k="height" data-i18n-ph="auto"><span class="unit u-len">mm</span></div></div>
-            <div class="row"><label for="ouFlute" data-i18n="flute">Golf</label><div class="field"><select id="ouFlute"></select></div></div>
-            <div class="row"><label for="ouWall" data-i18n="wall">Wand</label><div class="field sm"><input id="ouWall" inputmode="decimal" data-i18n-ph="auto"><span class="unit">mm</span></div></div>
-          </div>
-          <div class="grp">
-            <div class="grp-title" data-i18n="secPallet">Pallet &amp; stapelen</div>
-            <div class="row"><label for="cMaxH" data-i18n="maxHeight">Max. hoogte</label><div class="field sm"><input id="cMaxH" inputmode="decimal" placeholder="1800"><span class="unit u-len">mm</span></div></div>
-            <div class="row"><label for="cMaxW" data-i18n="maxWeight">Max. gewicht</label><div class="field sm"><input id="cMaxW" inputmode="decimal" data-i18n-ph="auto"><span class="unit">kg</span></div></div>
-            <div class="row"><label data-i18n="overhang">Overhang</label><div class="pair"><div class="field xs"><input id="cOvL" inputmode="decimal" placeholder="0"></div><div class="field xs"><input id="cOvW" inputmode="decimal" placeholder="0"></div><span class="unit u-len">mm</span></div></div>
-            <div class="row"><label for="cMaxLayers" data-i18n="maxLayers">Max. lagen</label><div class="field xs"><input id="cMaxLayers" inputmode="numeric" placeholder="–"></div></div>
-            <div class="row"><label for="cMaxCount" data-i18n="maxCount">Max. dozen</label><div class="field xs"><input id="cMaxCount" inputmode="numeric" placeholder="–"></div></div>
-            <div class="row"><label for="cGap" data-i18n="caseGap">Ruimte tussen dozen</label><div class="field sm"><input id="cGap" inputmode="decimal" placeholder="0"><span class="unit u-len">mm</span></div></div>
-            <div class="row"><label for="cUpright" data-i18n="uprightOnly">Rechtop</label><label class="switch"><input type="checkbox" id="cUpright"><span></span></label></div>
-            <div class="row"><label for="cMixL" data-i18n="mixedLayers">Gemengde lagen</label><label class="switch"><input type="checkbox" id="cMixL"><span></span></label></div>
-            <div class="row"><label for="cMixO" data-i18n="mixedOrient">Gedraaid in laag</label><label class="switch"><input type="checkbox" id="cMixO"><span></span></label></div>
-            <div class="row"><label for="cStack" data-i18n="stackable">Stapelbaar</label><label class="switch"><input type="checkbox" id="cStack"><span></span></label></div>
-          </div>
-          <div class="grp">
-            <div class="grp-title" data-i18n="secQty">Aantal &amp; kosten</div>
-            <div class="row"><label for="qQty" data-i18n="quantity">Te verschepen</label><div class="field sm"><input id="qQty" inputmode="numeric" placeholder="–"><span class="unit">st.</span></div></div>
-            <div class="row"><label for="qFreight" data-i18n="freight">Vracht</label><div class="field sm"><input id="qFreight" inputmode="decimal" placeholder="–"><span class="unit">€</span></div></div>
-            <div class="row"><label for="qPallet" data-i18n="perPallet">Per pallet</label><div class="field sm"><input id="qPallet" inputmode="decimal" placeholder="–"><span class="unit">€</span></div></div>
-            <div class="row"><label for="qBoard" data-i18n="boardPrice">Karton €/m²</label><div class="field sm"><input id="qBoard" inputmode="decimal" placeholder="–"><span class="unit">€</span></div></div>
-            <div class="row"><label for="qCo2" data-i18n="co2">CO₂</label><div class="field sm"><input id="qCo2" inputmode="decimal" placeholder="2400"><span class="unit">kg</span></div></div>
-          </div>
-          <div class="grp">
-            <div class="grp-title" data-i18n="secExtra">Extra velden (CRM)</div>
-            <div id="extraList" class="extra-list"></div>
-            <button class="btn link" id="btnAddExtra" data-i18n="addField">+ veld</button>
-          </div>
+
+          <details class="acc" data-acc="pack">
+            <summary><span class="acc-title" data-i18n="secPack">Verpakking</span><span class="acc-val" id="sum-pack"></span><svg class="ic chev"><use href="#i-chev"/></svg></summary>
+            <div class="acc-body">
+              <div class="levels">
+                <div class="lvl" data-lvl="blister">
+                  <label class="switch"><input type="checkbox" id="blOn" aria-label="blister"><span></span></label>
+                  <span class="lvl-name" data-i18n="blister">Blister</span>
+                  <div class="field xs"><input id="blCount" inputmode="numeric" placeholder="1" autocomplete="off" aria-label="units per blister"></div>
+                  <span class="per" data-i18n="perBlister">st./blister</span>
+                </div>
+                <div class="lvl" data-lvl="inner">
+                  <label class="switch"><input type="checkbox" id="inOn" aria-label="inner"><span></span></label>
+                  <span class="lvl-name" data-i18n="inner">Inner</span>
+                  <div class="field xs"><input id="inCount" data-i18n-ph="auto" autocomplete="off" aria-label="count per inner"></div>
+                  <span class="per" data-i18n="perInner">per inner</span>
+                </div>
+                <div class="lvl" data-lvl="outer">
+                  <label class="switch"><input type="checkbox" id="ouOn" aria-label="outer"><span></span></label>
+                  <span class="lvl-name" data-i18n="outer">Omdoos</span>
+                  <div class="field xs"><input id="ouCount" data-i18n-ph="auto" autocomplete="off" aria-label="count per outer"></div>
+                  <span class="per" data-i18n="perOuter">per omdoos</span>
+                </div>
+              </div>
+              <p class="acc-hint" data-i18n="countHint">Aantal leeg = automatisch. Ook een reeks (6-24) of lijst (6,12,24).</p>
+              <div class="sub" data-sub="blister">
+                <div class="sub-title" data-i18n="secBlister">Blister</div>
+                <div class="row"><label for="blHang" data-i18n="hangTab">Ophangoog</label><label class="switch"><input type="checkbox" id="blHang"><span></span></label></div>
+                <div class="row"><label for="blHeader" data-i18n="headerHeight">Kopkaart</label><div class="field sm"><input id="blHeader" inputmode="decimal"><span class="unit u-len">mm</span></div></div>
+                <div class="row"><label for="blCard" data-i18n="cardThickness">Kaartdikte</label><div class="field sm"><input id="blCard" inputmode="decimal"><span class="unit">mm</span></div></div>
+                <div class="row col"><label data-i18n="fixedDims">Vaste maat</label><div class="dims-input sm" data-dims="blister"><input inputmode="decimal" data-k="length" data-i18n-ph="auto" aria-label="L"><span class="x">×</span><input inputmode="decimal" data-k="width" data-i18n-ph="auto" aria-label="B"><span class="x">×</span><input inputmode="decimal" data-k="height" data-i18n-ph="auto" aria-label="H"><span class="unit u-len">mm</span></div></div>
+              </div>
+              <div class="sub" data-sub="inner">
+                <div class="sub-title" data-i18n="inner">Inner</div>
+                <div class="row col"><label data-i18n="fixedDims">Vaste maat</label><div class="dims-input sm" data-dims="inner"><input inputmode="decimal" data-k="length" data-i18n-ph="auto" aria-label="L"><span class="x">×</span><input inputmode="decimal" data-k="width" data-i18n-ph="auto" aria-label="B"><span class="x">×</span><input inputmode="decimal" data-k="height" data-i18n-ph="auto" aria-label="H"><span class="unit u-len">mm</span></div></div>
+                <div class="row"><label for="inFlute" data-i18n="flute">Golf</label><div class="field md"><select id="inFlute"></select></div></div>
+                <div class="row"><label for="inWall" data-i18n="wall">Wand</label><div class="field sm"><input id="inWall" inputmode="decimal" data-i18n-ph="auto"><span class="unit">mm</span></div></div>
+              </div>
+              <div class="sub" data-sub="outer">
+                <div class="sub-title" data-i18n="outer">Omdoos</div>
+                <div class="row col"><label data-i18n="fixedDims">Vaste maat</label><div class="dims-input sm" data-dims="outer"><input inputmode="decimal" data-k="length" data-i18n-ph="auto" aria-label="L"><span class="x">×</span><input inputmode="decimal" data-k="width" data-i18n-ph="auto" aria-label="B"><span class="x">×</span><input inputmode="decimal" data-k="height" data-i18n-ph="auto" aria-label="H"><span class="unit u-len">mm</span></div></div>
+                <div class="row"><label for="ouFlute" data-i18n="flute">Golf</label><div class="field md"><select id="ouFlute"></select></div></div>
+                <div class="row"><label for="ouWall" data-i18n="wall">Wand</label><div class="field sm"><input id="ouWall" inputmode="decimal" data-i18n-ph="auto"><span class="unit">mm</span></div></div>
+              </div>
+            </div>
+          </details>
+
+          <details class="acc" data-acc="pallet">
+            <summary><span class="acc-title" data-i18n="pallet">Pallet</span><span class="acc-val" id="sum-pallet"></span><svg class="ic chev"><use href="#i-chev"/></svg></summary>
+            <div class="acc-body">
+              <div class="field full"><select id="selPallet" aria-label="pallet"></select></div>
+              <div id="palletCustom" class="custom" hidden>
+                <div class="row col"><label data-i18n="palletDims">Maat (L × B × dekhoogte)</label><div class="dims-input sm" data-dims="palletCustom"><input inputmode="decimal" data-k="length" aria-label="L"><span class="x">×</span><input inputmode="decimal" data-k="width" aria-label="B"><span class="x">×</span><input inputmode="decimal" data-k="height" aria-label="H"><span class="unit u-len">mm</span></div></div>
+                <div class="row"><label for="pcWeight" data-i18n="palletTare">Eigen gewicht</label><div class="field sm"><input id="pcWeight" inputmode="decimal"><span class="unit">kg</span></div></div>
+                <div class="row"><label for="pcMaxLoad" data-i18n="maxLoad">Max. belasting</label><div class="field sm"><input id="pcMaxLoad" inputmode="decimal" placeholder="–"><span class="unit">kg</span></div></div>
+              </div>
+            </div>
+          </details>
+
+          <details class="acc" data-acc="container">
+            <summary><span class="acc-title" data-i18n="container">Container</span><span class="acc-val" id="sum-container"></span><svg class="ic chev"><use href="#i-chev"/></svg></summary>
+            <div class="acc-body">
+              <div class="field full"><select id="selContainer" aria-label="container"></select></div>
+              <div id="containerCustom" class="custom" hidden>
+                <div class="row col"><label data-i18n="containerDims">Binnenmaat (L × B × H)</label><div class="dims-input sm" data-dims="containerCustom"><input inputmode="decimal" data-k="length" aria-label="L"><span class="x">×</span><input inputmode="decimal" data-k="width" aria-label="B"><span class="x">×</span><input inputmode="decimal" data-k="height" aria-label="H"><span class="unit u-len">mm</span></div></div>
+                <div class="row"><label for="ccPayload" data-i18n="maxPayload">Max. lading</label><div class="field sm"><input id="ccPayload" inputmode="decimal" placeholder="–"><span class="unit">kg</span></div></div>
+              </div>
+              <div class="row"><label for="cStack" data-i18n="stackable">Pallets stapelbaar</label><label class="switch"><input type="checkbox" id="cStack"><span></span></label></div>
+            </div>
+          </details>
+
+          <details class="acc" data-acc="constraints">
+            <summary><span class="acc-title" data-i18n="secConstraints">Beperkingen</span><span class="acc-val" id="sum-constraints"></span><svg class="ic chev"><use href="#i-chev"/></svg></summary>
+            <div class="acc-body">
+              <div class="row"><label for="cMaxH" data-i18n="maxHeight">Max. hoogte</label><div class="field sm"><input id="cMaxH" inputmode="decimal" placeholder="1800"><span class="unit u-len">mm</span></div></div>
+              <div class="row"><label for="cMaxW" data-i18n="maxWeight">Max. gewicht</label><div class="field sm"><input id="cMaxW" inputmode="decimal" data-i18n-ph="auto"><span class="unit">kg</span></div></div>
+              <div class="row"><label data-i18n="overhang">Overhang</label><div class="pair"><div class="field xs"><input id="cOvL" inputmode="decimal" placeholder="0" aria-label="L"></div><div class="field xs"><input id="cOvW" inputmode="decimal" placeholder="0" aria-label="B"></div><span class="unit u-len">mm</span></div></div>
+              <div class="row"><label for="cMaxLayers" data-i18n="maxLayers">Max. lagen</label><div class="field xs"><input id="cMaxLayers" inputmode="numeric" placeholder="–"></div></div>
+              <div class="row"><label for="cMaxCount" data-i18n="maxCount">Max. dozen</label><div class="field xs"><input id="cMaxCount" inputmode="numeric" placeholder="–"></div></div>
+              <div class="row"><label for="cGap" data-i18n="caseGap">Ruimte tussen dozen</label><div class="field sm"><input id="cGap" inputmode="decimal" placeholder="0"><span class="unit u-len">mm</span></div></div>
+              <div class="row"><label for="cUpright" data-i18n="uprightOnly">Rechtop</label><label class="switch"><input type="checkbox" id="cUpright"><span></span></label></div>
+              <div class="row"><label for="cMixL" data-i18n="mixedLayers">Gemengde lagen</label><label class="switch"><input type="checkbox" id="cMixL"><span></span></label></div>
+              <div class="row"><label for="cMixO" data-i18n="mixedOrient">Gedraaid in laag</label><label class="switch"><input type="checkbox" id="cMixO"><span></span></label></div>
+            </div>
+          </details>
+
+          <details class="acc" data-acc="prio">
+            <summary><span class="acc-title" data-i18n="priority">Prioriteit</span><span class="acc-val" id="sum-prio"></span><svg class="ic chev"><use href="#i-chev"/></svg></summary>
+            <div class="acc-body">
+              <div class="chips" id="prioChips">
+                <button class="chip" data-prio="smart" data-i18n="prioSmart">Slim</button>
+                <button class="chip" data-prio="count" data-i18n="prioCount">Aantal</button>
+                <button class="chip" data-prio="air" data-i18n="prioAir">Minste lucht</button>
+                <button class="chip" data-prio="stability" data-i18n="prioStability">Stabiel</button>
+                <button class="chip" data-prio="simple" data-i18n="prioSimple">Eenvoudig</button>
+                <button class="chip" data-prio="low" data-i18n="prioLow">Laag</button>
+                <button class="chip" data-prio="cost" data-i18n="prioCost">Kosten</button>
+              </div>
+              <p class="acc-hint" data-i18n="prioHint">Ctrl/Shift-klik voor een tweede prioriteit</p>
+            </div>
+          </details>
+
+          <details class="acc" data-acc="customer">
+            <summary><span class="acc-title" data-i18n="customer">Klant</span><span class="acc-val" id="sum-customer"></span><svg class="ic chev"><use href="#i-chev"/></svg></summary>
+            <div class="acc-body">
+              <div class="field full"><select id="selCustomer" aria-label="customer"></select></div>
+              <div id="customerNotes" class="notes" hidden></div>
+            </div>
+          </details>
+
+          <details class="acc" data-acc="costs">
+            <summary><span class="acc-title" data-i18n="secQty">Aantal &amp; kosten</span><span class="acc-val" id="sum-costs"></span><svg class="ic chev"><use href="#i-chev"/></svg></summary>
+            <div class="acc-body">
+              <div class="row"><label for="qQty" data-i18n="quantity">Te verschepen</label><div class="field sm"><input id="qQty" inputmode="numeric" placeholder="–"><span class="unit" data-i18n="units">st.</span></div></div>
+              <div class="row"><label for="qFreight" data-i18n="freight">Vracht</label><div class="field sm"><input id="qFreight" inputmode="decimal" placeholder="–"><span class="unit">€</span></div></div>
+              <div class="row"><label for="qPallet" data-i18n="perPallet">Per pallet</label><div class="field sm"><input id="qPallet" inputmode="decimal" placeholder="–"><span class="unit">€</span></div></div>
+              <div class="row"><label for="qBoard" data-i18n="boardPrice">Karton €/m²</label><div class="field sm"><input id="qBoard" inputmode="decimal" placeholder="–"><span class="unit">€</span></div></div>
+              <div class="row"><label for="qCo2" data-i18n="co2">CO₂</label><div class="field sm"><input id="qCo2" inputmode="decimal" placeholder="2400"><span class="unit">kg</span></div></div>
+            </div>
+          </details>
+
+          <details class="acc" data-acc="suggest">
+            <summary><span class="acc-title" data-i18n="suggestions">Slimme voorstellen</span><span class="acc-val" id="sum-suggest"></span><svg class="ic chev"><use href="#i-chev"/></svg></summary>
+            <div class="acc-body">
+              <div class="row"><label for="sgOn" data-i18n="sgEnabled">Voorstellen zoeken</label><label class="switch"><input type="checkbox" id="sgOn"><span></span></label></div>
+              <div class="row"><label for="sgTol" data-i18n="sgTolerance">Max. wijziging</label><div class="field sm"><span class="unit">±</span><input id="sgTol" inputmode="decimal" placeholder="10"><span class="unit u-len">mm</span></div></div>
+              <div class="row"><label data-i18n="sgDirection">Richting</label>
+                <div class="seg sm" id="sgDirSeg"><button data-dir="both" data-i18n="sgBoth">Beide</button><button data-dir="shrink" data-i18n="sgShrink">Kleiner</button><button data-dir="grow" data-i18n="sgGrow">Groter</button></div></div>
+              <div class="row"><label for="sgLevel" data-i18n="sgLevel">Niveau</label><div class="field md"><select id="sgLevel"></select></div></div>
+              <div class="row"><label for="sgMax" data-i18n="sgMax">Max. aantal</label><div class="field xs"><input id="sgMax" inputmode="numeric" placeholder="4"></div></div>
+            </div>
+          </details>
+
+          <details class="acc" data-acc="product">
+            <summary><span class="acc-title" data-i18n="secProductDetails">Productdetails</span><span class="acc-val" id="sum-product"></span><svg class="ic chev"><use href="#i-chev"/></svg></summary>
+            <div class="acc-body">
+              <div class="row"><label for="pName" data-i18n="name">Naam</label><div class="field"><input id="pName" autocomplete="off"></div></div>
+              <div class="row"><label for="pSku" data-i18n="sku">Artikelnr.</label><div class="field"><input id="pSku" autocomplete="off"></div></div>
+              <div class="row"><label for="pColor" data-i18n="color">Kleur</label><div class="field color"><input type="color" id="pColor"><div class="swatches" id="swatches"></div></div></div>
+              <div class="row"><label data-i18n="orientations">Oriëntatie</label>
+                <div class="seg sm" id="orientSeg"><button data-or="all" data-i18n="orAll">Alle</button><button data-or="upright" data-i18n="orUpright">Rechtop</button><button data-or="flat" data-i18n="orFlat">Plat</button></div></div>
+              <div class="row"><label data-i18n="shape">Vorm</label>
+                <div class="seg sm" id="shapeSeg"><button data-shape="box" data-i18n="shapeBox">Doos</button><button data-shape="cylinder" data-i18n="shapeCylinder">Cilinder</button><button data-shape="bag" data-i18n="shapeBag">Zak</button></div></div>
+            </div>
+          </details>
+
+          <details class="acc" data-acc="margins">
+            <summary><span class="acc-title" data-i18n="margins">Marges</span><span class="acc-val" id="sum-margins"></span><svg class="ic chev"><use href="#i-chev"/></svg></summary>
+            <div class="acc-body">
+              <p class="acc-hint" data-i18n="marginsSub"></p>
+              <button class="btn ghost small" id="btnMarginsAcc"><svg class="ic"><use href="#i-sliders"/></svg><span data-i18n="editMargins">Marges aanpassen</span></button>
+            </div>
+          </details>
+
+          <details class="acc" data-acc="extra">
+            <summary><span class="acc-title" data-i18n="secExtra">Extra velden (CRM)</span><span class="acc-val" id="sum-extra"></span><svg class="ic chev"><use href="#i-chev"/></svg></summary>
+            <div class="acc-body">
+              <div id="extraList" class="extra-list"></div>
+              <button class="btn link" id="btnAddExtra" data-i18n="addField">+ veld</button>
+            </div>
+          </details>
+
+          <div class="more-foot"><button class="btn link muted-link" id="btnResetForm" data-i18n="resetForm">Alles terugzetten</button></div>
         </div>
       </details>
     </div>
@@ -204,7 +288,7 @@
     <div class="kpi"><span class="k-label" data-i18n="tihiKpi">TiHi</span><span class="k-val sm" id="kTihi">–</span><span class="k-sub" id="kTihiSub"></span></div>
     <div class="kpi"><span class="k-label" data-i18n="heightKpi">Hoogte</span><span class="k-val sm" id="kHeight">–</span><span class="k-sub" id="kHeightSub"></span></div>
     <div class="kpi"><span class="k-label" data-i18n="weightKpi">Gewicht</span><span class="k-val sm" id="kWeight">–</span><span class="k-sub" id="kWeightSub"></span></div>
-    <div class="kpi"><span class="k-label" data-i18n="ppwrKpi">PPWR lege ruimte</span><span class="k-val sm" id="kPpwr">–</span><span class="k-sub" id="kPpwrSub"></span></div>
+    <div class="kpi" data-i18n-title="ppwrHelp"><span class="k-label" data-i18n="ppwrKpi">PPWR leeg</span><span class="k-val sm" id="kPpwr">–</span><span class="k-sub" id="kPpwrSub"></span></div>
   </section>
 
   <nav id="crumbs" class="crumbs glass" aria-label="drill-down"></nav>
@@ -213,12 +297,16 @@
   <aside id="results" class="panel right glass" aria-label="results">
     <div class="panel-scroll">
       <section class="res-sec">
-        <div class="sec-head"><span class="sec-title" data-i18n="options">Palletopties</span><span class="hint" id="optCount"></span></div>
-        <div id="options" class="options"></div>
-      </section>
-      <section class="res-sec">
         <div class="sec-head"><span class="sec-title spark"><svg class="ic"><use href="#i-spark"/></svg><span data-i18n="suggestions">Slimme voorstellen</span></span></div>
         <div id="suggestions" class="suggestions"></div>
+      </section>
+      <section class="res-sec">
+        <div class="sec-head"><span class="sec-title" data-i18n="result">Resultaat</span><span class="hint" id="resOpt"></span></div>
+        <div id="details" class="details"></div>
+      </section>
+      <section class="res-sec">
+        <div class="sec-head"><span class="sec-title" data-i18n="options">Palletopties</span><span class="hint" id="optCount"></span></div>
+        <div id="options" class="options"></div>
       </section>
       <section class="res-sec">
         <div class="sec-head"><span class="sec-title" data-i18n="alternatives">Alternatieven</span></div>
@@ -233,6 +321,7 @@
 
   <!-- ===================== 3D toolbar ===================== -->
   <div id="toolbar" class="toolbar glass">
+    <div class="tb-row">
     <div class="tb-group">
       <button class="tb" data-view="iso" data-i18n-title="iso"><svg class="ic"><use href="#i-iso"/></svg><span data-i18n="iso">ISO</span><kbd>1</kbd></button>
       <button class="tb" data-view="front" data-i18n-title="front"><svg class="ic"><use href="#i-front"/></svg><span data-i18n="front">Voor</span><kbd>2</kbd></button>
@@ -245,13 +334,17 @@
       <button class="tb icon" id="tbFit" data-i18n-title="fit"><svg class="ic"><use href="#i-fit"/></svg></button>
       <button class="tb icon on" id="tbDims" data-i18n-title="dimsToggle"><svg class="ic"><use href="#i-ruler"/></svg></button>
       <button class="tb icon on" id="tbAO" data-i18n-title="ao"><svg class="ic"><use href="#i-sun"/></svg></button>
+      <button class="tb icon" id="tbKeys" data-i18n-title="shortcuts" aria-haspopup="dialog"><kbd class="q">?</kbd></button>
     </div>
-    <div class="tb-sep"></div>
+    </div>
+    <div class="tb-row">
     <label class="tb-slider" data-i18n-title="explodeTitle"><svg class="ic"><use href="#i-explode"/></svg><input type="range" id="explode" min="0" max="100" value="0" step="1" aria-label="explode"><output id="explodeOut">0%</output></label>
     <div class="tb-sep"></div>
     <label class="tb-slider" data-i18n-title="layerTitle"><svg class="ic"><use href="#i-layers"/></svg><input type="range" id="layers" min="0" max="1" value="1" step="1" aria-label="layers"><output id="layersOut">–</output></label>
     <button class="tb play" id="tbBuild" data-i18n-title="buildTitle"><svg class="ic"><use href="#i-play"/></svg><span data-i18n="build">Bouw</span></button>
+    </div>
   </div>
+  <div id="keysPop" class="keys-pop glass" hidden></div>
 
   <div id="tooltip" class="tooltip glass" hidden></div>
   <div id="hint" class="hint-float"></div>

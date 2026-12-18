@@ -1,7 +1,7 @@
 // DOM side of the app: the input card, KPI strip, option cards, suggestions, alternatives,
 // messages, breadcrumbs, tooltip and the margins sheet.
 
-import { state } from './state.js';
+import { state, DEFAULT_FORM, CUSTOM, SUGGEST_DEFAULTS } from './state.js';
 import { t, tag, getLang } from './i18n.js';
 import {
   $, $$, el, esc, fmtNum, fmtLen, fmtLenRaw, fmtDims, fmtKg, fmtPct, parseNum, parseLen, lenToInput, numToInput,
@@ -82,6 +82,118 @@ function afterChange() {
   const notes = state.profiles?.klanten?.[f.customer]?.notes;
   const box = $('#customerNotes');
   if (f.customer && notes?.length) { box.hidden = false; box.textContent = notes.join(' · '); } else box.hidden = true;
+  for (const k of ['blister', 'inner', 'outer']) $(`.sub[data-sub="${k}"]`)?.classList.toggle('off', !f[k].enabled);
+  $('#palletCustom').hidden = f.pallet !== CUSTOM;
+  $('#containerCustom').hidden = f.container !== CUSTOM;
+  $$('#sgDirSeg button').forEach((b) => b.classList.toggle('on', b.dataset.dir === (f.suggest.direction || 'both')));
+  $$('.acc[data-acc="suggest"] .row:not(:first-child)').forEach((r) => r.classList.toggle('off', !f.suggest.enabled));
+  renderSummaries();
+}
+
+// ------------------------------------------------------------------------------------------------
+// "Meer opties": accordion summaries, chain pills, open/close memory
+// ------------------------------------------------------------------------------------------------
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const countText = (c) => (!c || c === 'auto' ? t('auto') : String(c));
+
+function palletLabel(f) {
+  if (f.pallet === CUSTOM) return `${t('custom')} ${fmtLenRaw(f.palletCustom.length)}×${fmtLenRaw(f.palletCustom.width)}`;
+  const p = state.presets.pallets?.find((x) => x.id === f.pallet);
+  return p ? p.name || p.id : f.pallet || 'EUR';
+}
+function containerLabel(f) {
+  if (f.container === CUSTOM) return `${t('custom')} ${fmtLenRaw(f.containerCustom.length)}×${fmtLenRaw(f.containerCustom.width)}`;
+  return f.container || t('none');
+}
+
+/** Short summary per section + whether it differs from the defaults. */
+function sections(f) {
+  const D = DEFAULT_FORM;
+  const lv = [];
+  if (f.blister.enabled) lv.push(`${t('blister')}${f.blister.units > 1 ? ` ${f.blister.units}` : ''}`);
+  if (f.inner.enabled) lv.push(`${t('inner')} ${countText(f.inner.count)}`);
+  if (f.outer.enabled) lv.push(`${t('outer')} ${countText(f.outer.count)}`);
+  const c = f.constraints, dc = D.constraints;
+  const consKeys = Object.keys(dc).filter((k) => k !== 'palletsStackable' && k !== 'maxHeight' && !same(c[k], dc[k]));
+  const m = state.settings.margins || {};
+  const mChanged = Object.keys(DEFAULT_MARGINS).filter((k) => m[k] != null && +m[k] !== DEFAULT_MARGINS[k]).length;
+  const sg = f.suggest;
+  const dirTxt = sg.direction === 'shrink' ? t('sgShrink') : sg.direction === 'grow' ? t('sgGrow') : '';
+  const costSet = Object.values(f.costs).some((v) => v != null && v !== '');
+  const prioName = (p) => t('prio' + p[0].toUpperCase() + p.slice(1));
+  return {
+    pack: [lv.length ? lv.join(' · ') : t('packNone'), !same([f.blister, f.inner, f.outer], [D.blister, D.inner, D.outer])],
+    pallet: [palletLabel(f), f.pallet !== D.pallet],
+    container: [containerLabel(f) + (c.palletsStackable ? ` · ${t('stackShort')}` : ''), f.container !== D.container || !!c.palletsStackable],
+    constraints: [`max ${fmtLen(c.maxHeight || 1800)}${consKeys.length ? ` · +${consKeys.length}` : ''}`, !!c.maxHeight || consKeys.length > 0],
+    prio: [f.priority.map(prioName).join(' › '), !same(f.priority, D.priority)],
+    customer: [f.customer || t('none'), !!f.customer],
+    costs: [f.quantity ? `${fmtNum(f.quantity)} ${t('units')}` : costSet ? '€' : '–', !!f.quantity || costSet],
+    suggest: [sg.enabled ? `± ${fmtLenRaw(sg.tolerance || SUGGEST_DEFAULTS.tolerance)} ${getUnits()}${dirTxt ? ` · ${dirTxt}` : ''}` : t('off'),
+      !same({ ...sg, tolerance: sg.tolerance || SUGGEST_DEFAULTS.tolerance, max: sg.max || SUGGEST_DEFAULTS.max }, D.suggest)],
+    product: [f.product.name || '–', !!f.product.sku || f.product.orientations !== 'all' || f.product.shape !== 'box'],
+    margins: [mChanged ? t('marginsCustom', { n: mChanged }) : t('standard'), mChanged > 0],
+    extra: [f.extra.length ? String(f.extra.length) : '–', f.extra.length > 0],
+  };
+}
+
+function renderSummaries() {
+  const f = state.form;
+  const secs = sections(f);
+  let changed = 0;
+  for (const [k, [text, custom]] of Object.entries(secs)) {
+    const n = $('#sum-' + k);
+    if (!n) continue;
+    n.textContent = text;
+    n.title = text;
+    n.classList.toggle('custom', !!custom);
+    if (custom) changed++;
+  }
+  const badge = $('#moreBadge');
+  badge.hidden = !changed;
+  badge.textContent = String(changed);
+  badge.title = t('changedSections', { n: changed });
+  // chain pills under the product: what is being calculated, click = open that section
+  const pills = [];
+  const pill = (txt, acc, cls = '') => el('button.pill' + cls, { text: txt, onclick: () => openSection(acc), title: t('clickToEdit') });
+  if (f.blister.enabled) pills.push(pill(t('blister'), 'pack'));
+  if (f.inner.enabled) pills.push(pill(`${t('inner')} ${countText(f.inner.count)}`, 'pack'));
+  if (f.outer.enabled) pills.push(pill(`${t('outer')} ${countText(f.outer.count)}`, 'pack'));
+  pills.push(pill(f.pallet === CUSTOM ? palletLabel(f) : f.pallet || 'EUR', 'pallet'));
+  if (f.container) pills.push(pill(containerLabel(f), 'container'));
+  if (f.customer) pills.push(pill(f.customer, 'customer', '.cust'));
+  const host = $('#chainSum');
+  host.textContent = '';
+  pills.forEach((p, i) => { if (i) host.append(el('span.pill-sep', { html: '<svg class="ic"><use href="#i-chev"/></svg>' })); host.append(p); });
+}
+
+const ACC_KEY = 'sb.acc';
+function initAccordions() {
+  let st = {};
+  try { st = JSON.parse(localStorage.getItem(ACC_KEY) || '{}') || {}; } catch { /* ignore */ }
+  const more = $('#more');
+  more.open = !!st.more;
+  for (const d of $$('.acc')) d.open = !!st[d.dataset.acc];
+  const save = () => {
+    const o = { more: more.open };
+    for (const d of $$('.acc')) if (d.open) o[d.dataset.acc] = 1;
+    try { localStorage.setItem(ACC_KEY, JSON.stringify(o)); } catch { /* ignore */ }
+  };
+  more.addEventListener('toggle', save);
+  for (const d of $$('.acc')) d.addEventListener('toggle', save);
+}
+
+/** Open "Meer opties" + one section and bring it into view. */
+export function openSection(key) {
+  $('#more').open = true;
+  const d = $(`.acc[data-acc="${key}"]`);
+  if (!d) return;
+  d.open = true;
+  d.classList.remove('flash-acc');
+  void d.offsetWidth;
+  d.classList.add('flash-acc');
+  requestAnimationFrame(() => d.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
 }
 
 export function initForm() {
@@ -111,6 +223,15 @@ export function initForm() {
   B('blCard', 'num', ['blister', 'cardThickness']);
   B('ouFlute', 'text', ['outer', 'flute']);
   B('ouWall', 'num', ['outer', 'wall']);
+  B('inFlute', 'text', ['inner', 'flute']);
+  B('inWall', 'num', ['inner', 'wall']);
+  B('pcWeight', 'num', ['palletCustom', 'weight']);
+  B('pcMaxLoad', 'num', ['palletCustom', 'maxLoad']);
+  B('ccPayload', 'num', ['containerCustom', 'maxPayload']);
+  B('sgOn', 'check', ['suggest', 'enabled']);
+  B('sgTol', 'len', ['suggest', 'tolerance']);
+  B('sgMax', 'int', ['suggest', 'max']);
+  B('sgLevel', 'text', ['suggest', 'level']);
   B('cMaxH', 'len', ['constraints', 'maxHeight']);
   B('cMaxW', 'num', ['constraints', 'maxWeight']);
   B('cOvL', 'len', ['constraints', 'overhangL']);
@@ -131,7 +252,11 @@ export function initForm() {
     const lvl = box.dataset.dims;
     for (const inp of $$('input', box)) B2(inp, lvl, inp.dataset.k);
   }
-  function B2(inp, lvl, k) { bind(inp, 'len', (f) => f[lvl].dims[k], (f, v) => { f[lvl].dims[k] = v; }); }
+  function B2(inp, lvl, k) {
+    const flat = lvl === 'palletCustom' || lvl === 'containerCustom'; // dims sit directly on the object
+    const obj = (f) => (flat ? f[lvl] : f[lvl].dims);
+    bind(inp, 'len', (f) => obj(f)[k], (f, v) => { obj(f)[k] = v; });
+  }
 
   // focus the first dims field on load selects its content for quick typing
   for (const id of ['pL', 'pW', 'pH']) $('#' + id).addEventListener('focus', (e) => e.target.select());
@@ -156,6 +281,18 @@ export function initForm() {
     const b = e.target.closest('button');
     if (b) { state.change((f) => { f.product.shape = b.dataset.shape; }); afterChange(); }
   });
+  $('#sgDirSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b) { state.change((f) => { f.suggest.direction = b.dataset.dir; }); afterChange(); }
+  });
+  $('#btnResetForm').addEventListener('click', () => {
+    const before = state.snapshot();
+    state.resetForm();
+    syncForm();
+    renderExtra();
+    toast(t('formReset'), { action: { label: t('undo'), fn: () => { state.restore(before); syncForm(); renderExtra(); } }, ms: 6000 });
+  });
+  initAccordions();
   $('#pColor').addEventListener('input', (e) => state.change((f) => { f.product.color = e.target.value; }));
   const sw = $('#swatches');
   for (const c of SWATCHES) sw.append(el('button', { style: `background:${c}`, title: c, onclick: () => { state.change((f) => { f.product.color = c; }); afterChange(); } }));
@@ -181,18 +318,26 @@ export function fillPickers() {
   const sp = $('#selPallet');
   sp.textContent = '';
   for (const p of pallets) sp.append(el('option', { value: p.id, text: `${p.name || p.id}` }));
+  sp.append(el('option', { value: CUSTOM, text: t('customSize') }));
   const sc = $('#selContainer');
   sc.textContent = '';
   sc.append(el('option', { value: '', text: t('none') }));
   for (const c of containers) sc.append(el('option', { value: c.id, text: `${c.id} · ${c.name || ''}` }));
+  sc.append(el('option', { value: CUSTOM, text: t('customSize') }));
   const cu = $('#selCustomer');
   cu.textContent = '';
   cu.append(el('option', { value: '', text: t('noCustomer') }));
   for (const k of Object.keys(state.profiles?.klanten || {})) cu.append(el('option', { value: k, text: k }));
-  const fl = $('#ouFlute');
-  fl.textContent = '';
-  fl.append(el('option', { value: '', text: t('fluteAuto') }));
-  for (const f of flutes) fl.append(el('option', { value: f.flute, text: `${f.name} · ${fmtNum(f.thickness, 1)} mm` }));
+  for (const id of ['#ouFlute', '#inFlute']) {
+    const fl = $(id);
+    fl.textContent = '';
+    fl.append(el('option', { value: '', text: t('fluteAuto') }));
+    for (const f of flutes) fl.append(el('option', { value: f.flute, text: `${f.name} · ${fmtNum(f.thickness, 1)} mm` }));
+  }
+  const sl = $('#sgLevel');
+  sl.textContent = '';
+  sl.append(el('option', { value: '', text: t('auto') }));
+  for (const l of ['product', 'blister', 'inner', 'outer']) sl.append(el('option', { value: l, text: levelName(l) }));
   syncForm();
 }
 
@@ -240,6 +385,62 @@ export function renderKpis(res, opt) {
   $('#kPpwrSub').textContent = ship ? `${levelName(ship.level)} · ${es != null && es <= 50 ? '≤ 50% ✓' : '> 50% ⚠'}` : '';
 }
 
+/** "Resultaat": every number of the selected option, plus the packaging chain. */
+export function renderDetails(res, opt, optIndex) {
+  const box = $('#details');
+  box.textContent = '';
+  $('#resOpt').textContent = opt ? (optIndex === 0 ? t('recommended') : `${t('option')} #${opt.rank}`) : '';
+  if (!opt) { box.append(el('div.empty', { text: '–' })); return; }
+  const tot = res.totals || {};
+  const ship = shipping(res);
+  const vp = res.container?.viaPallets;
+  const first = optIndex === 0;
+  const approx = first ? '' : '≈ ';
+  const grid = el('div.d-grid');
+  const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+  const R = (label, value, cls = '', title = '') => grid.append(el('div.d-row' + cls, { title }, el('span', { text: cap(label) }), el('b', { text: value })));
+  R(t('d_cases'), `${fmtNum(opt.count)} ${unitWord(ship?.level)}`);
+  R(t('d_units'), `${fmtNum(opt.units)} ${t('units')}`);
+  R(t('tihiKpi'), `${opt.tiHi} · ${opt.layers} ${t('layers')}`);
+  R(t('d_load'), fmtDims(opt.loadDims), '.wide');
+  R(t('d_height'), `${fmtLen(Math.round(opt.totalHeight))}`, '', t('limitBy', { x: t('limit_' + opt.limit) }));
+  R(t('d_weight'), `${fmtKg(opt.totalWeight)}`, '', `${t('d_loadShort')} ${fmtKg(opt.loadWeight)}`);
+  R(t('d_fill'), `${fmtPct(opt.volumeEffPct)} · ${t('air')} ${fmtPct(opt.airPct)}`, '.wide');
+  R(t('d_area'), fmtPct(opt.areaEffPct));
+  R(t('stabilityCap'), fmtPct(opt.stabilityPct, 0));
+  if (ship && ship.level !== 'product' && ship.emptySpacePct != null) {
+    const ok = ship.emptySpacePct <= 50;
+    R(t('ppwrKpi'), `${fmtPct(ship.emptySpacePct)} ${ok ? '✓' : '⚠'}`, ok ? '.ok' : '.warn', t('ppwrHelp'));
+  }
+  if (opt.bct) R('BCT', `${fmtNum(opt.bct.bctKg, 0)} kgf / ${fmtNum(opt.bct.loadKg, 0)} kg · SF ${fmtNum(opt.bct.safetyFactor, 1)} ${opt.bct.ok ? '✓' : '⚠'}`, '.wide' + (opt.bct.ok ? '.ok' : '.warn'), t('bctHelp'));
+  if (vp) {
+    R(t('d_palletsCont'), `${approx}${fmtNum(vp.count)}${vp.tiers > 1 ? ` (${vp.tiers}× ${t('stackShort')})` : ''}`);
+    R(t('d_unitsCont'), first ? fmtNum(tot.unitsPerContainerPallets) : `≈ ${fmtNum(vp.count * opt.units)}`);
+    if (tot.unitsPerContainerLoose) R(t('d_unitsLoose'), fmtNum(tot.unitsPerContainerLoose));
+  }
+  if (tot.palletsNeeded) R(t('palletsNeeded'), `${approx}${fmtNum(first ? tot.palletsNeeded : Math.ceil((state.request?.quantity || 0) / opt.units))}`);
+  if (tot.containersNeeded) R(t('containersNeeded'), `${approx}${fmtNum(tot.containersNeeded)}`);
+  if (tot.freightPerUnit != null) R(t('freightUnit'), `${approx}€ ${fmtNum(tot.freightPerUnit, 3)}`, '.money');
+  const perPallet = state.request?.costs?.perPallet;
+  if (perPallet) R(t('palletCostUnit'), `€ ${fmtNum(perPallet / opt.units, 3)}`, '.money');
+  if (tot.co2GPerUnit != null) R(t('co2Unit'), `${approx}${fmtNum(tot.co2GPerUnit, 1)} g`, '.money');
+  if (tot.boardM2PerUnit != null) R(t('boardUnit'), `${fmtNum(tot.boardM2PerUnit, 4)} m²`);
+  box.append(grid);
+  // packaging chain, outermost first
+  const chain = (res.chain || []).slice().reverse();
+  if (chain.length > 1) {
+    const list = el('div.d-chain');
+    for (const l of chain) {
+      const content = l.child ? `${fmtNum(l.childCount)}× ${levelName(l.child).toLowerCase()}${l.grid ? ` (${l.grid.nx}×${l.grid.ny}×${l.grid.nz})` : ''}` : '';
+      list.append(el('div.d-lvl', null,
+        el('span.d-lvl-name', { text: levelName(l.level) }),
+        el('span.d-lvl-dims', { text: fmtDims(l.dims) }),
+        el('span.d-lvl-sub', { text: [content, l.level !== 'product' && l.fillPct ? `${fmtNum(l.fillPct, 0)}% ${t('fillShort')}` : '', fmtKg(l.weight)].filter(Boolean).join(' · ') })));
+    }
+    box.append(list);
+  }
+}
+
 export function renderOptions(res, sel, onPick) {
   const box = $('#options');
   box.textContent = '';
@@ -250,7 +451,7 @@ export function renderOptions(res, sel, onPick) {
     const pat = o.patterns[o.stack[0]?.pattern ?? 0];
     const card = el('button.opt' + (i === sel ? '.active' : ''), { onclick: () => onPick(i), 'aria-pressed': i === sel ? 'true' : 'false' });
     const svgHost = el('div', { html: patternSvg(pat, o.pallet, { w: 96, h: 64, layer: o.stack[0] }) });
-    const tags = el('div.tags', null, o.tags.slice(0, 4).map((x) => el('span.tag' + (/verband|Eén|BCT ok/.test(x) ? '.good' : /krap|Gewicht/.test(x) ? '.bad' : ''), { text: tag(x) })));
+    const tags = el('div.tags', null, o.tags.slice(0, 4).map((x) => el('span.tag' + (/verband|Eén|BCT ok|Weinig lucht|Maximaal/.test(x) ? '.good' : /krap|Gewicht|te laag|Overstek|Overhang|Max /.test(x) ? '.bad' : ''), { text: tag(x) })));
     card.append(svgHost, el('div', null,
       el('div.opt-top', null, el('span.rank' + (i === 0 ? '.best' : ''), { text: i === 0 ? t('recommended') : `#${o.rank}` }), el('span.opt-tihi', { text: o.tiHi })),
       el('div.opt-stats', null,
@@ -348,7 +549,7 @@ export function showTooltip(h, x, y, res, depth) {
   let rows = [];
   let title = levelName(lvl);
   if (lvl === 'pallet') {
-    const o = res.pallets?.[0];
+    const o = res.pallets?.[state.option] || res.pallets?.[0];
     rows = [[t('tip_units'), `${fmtNum(o?.units)} ${t('units')}`], [t('heightKpi'), fmtLen(o?.totalHeight)], [t('tip_weight'), fmtKg(o?.totalWeight)]];
     title += ` ${h.index + 1}`;
   } else {
@@ -384,10 +585,11 @@ export function initMargins(onChange) {
   const open = () => { renderMarginsForm(onChange); sheet.classList.add('open'); sheet.setAttribute('aria-hidden', 'false'); bd.hidden = false; setTimeout(() => $('input', sheet)?.focus(), 250); };
   const close = () => { sheet.classList.remove('open'); sheet.setAttribute('aria-hidden', 'true'); bd.hidden = true; };
   $('#btnMargins').addEventListener('click', open);
+  $('#btnMarginsAcc').addEventListener('click', open);
   $('#btnCloseSheet').addEventListener('click', close);
   $('#btnDoneSheet').addEventListener('click', close);
   bd.addEventListener('click', close);
-  $('#btnResetMargins').addEventListener('click', () => { state.settings.margins = { ...DEFAULT_MARGINS }; renderMarginsForm(onChange); onChange(); });
+  $('#btnResetMargins').addEventListener('click', () => { state.settings.margins = { ...DEFAULT_MARGINS }; renderMarginsForm(onChange); renderSummaries(); onChange(); });
   return { open, close, isOpen: () => sheet.classList.contains('open') };
 }
 
@@ -410,6 +612,7 @@ function renderMarginsForm(onChange) {
         if (v == null || v < 0) return;
         state.settings.margins[k] = isCount ? Math.round(v) : v;
         row.classList.toggle('changed', state.settings.margins[k] !== DEFAULT_MARGINS[k]);
+        renderSummaries();
         onChange();
       });
       host.append(row);
@@ -425,4 +628,4 @@ export function setEngineChip(kind, text, title) {
   if (title) chip.title = title;
 }
 
-export { toast };
+export { toast, renderSummaries };

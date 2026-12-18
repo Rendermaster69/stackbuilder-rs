@@ -84,7 +84,10 @@ fn tipped_block() -> LayerPattern {
     }
     LayerPattern {
         kind: PatternKind::Block,
-        orient: Orient { vertical: Axis::Width, swapped: false },
+        orient: Orient {
+            vertical: Axis::Width,
+            swapped: false,
+        },
         a: 385.0,
         b: 230.0,
         height: 285.0,
@@ -120,9 +123,19 @@ fn block_6() -> LayerPattern {
 pub fn sample_pallet_solution() -> PalletSolution {
     let mut stack = Vec::new();
     for i in 0..5 {
-        stack.push(StackLayer { pattern: 0, z: i as f64 * 230.0, flip_x: i % 2 == 1, flip_y: i % 2 == 1 });
+        stack.push(StackLayer {
+            pattern: 0,
+            z: i as f64 * 230.0,
+            flip_x: i % 2 == 1,
+            flip_y: i % 2 == 1,
+        });
     }
-    stack.push(StackLayer { pattern: 1, z: 1150.0, flip_x: false, flip_y: false });
+    stack.push(StackLayer {
+        pattern: 1,
+        z: 1150.0,
+        flip_x: false,
+        flip_y: false,
+    });
     PalletSolution {
         rank: 1,
         score: 1.0,
@@ -145,14 +158,26 @@ pub fn sample_pallet_solution() -> PalletSolution {
         layer_types: 2,
         mixed_orientation: true,
         limit: "height".into(),
-        bct: Some(BctCheck { bct_kg: 410.0, load_kg: 268.8, safety_factor: 3.5, ok: false }),
+        bct: Some(BctCheck {
+            bct_kg: 410.0,
+            load_kg: 268.8,
+            safety_factor: 3.5,
+            ok: false,
+        }),
         tags: vec!["In verband".into()],
     }
 }
 
 /// Option 2: a plain `6 x 7` column stack.
 pub fn sample_pallet_solution_simple() -> PalletSolution {
-    let stack = (0..7).map(|i| StackLayer { pattern: 0, z: i as f64 * 230.0, flip_x: false, flip_y: false }).collect();
+    let stack = (0..7)
+        .map(|i| StackLayer {
+            pattern: 0,
+            z: i as f64 * 230.0,
+            flip_x: false,
+            flip_y: false,
+        })
+        .collect();
     PalletSolution {
         rank: 2,
         score: 0.95,
@@ -245,7 +270,14 @@ pub fn sample_container() -> ContainerSolution {
         ti_hi: "248 x 11".into(),
         layers: 11,
         patterns: vec![cpat.clone()],
-        stack: (0..11).map(|i| StackLayer { pattern: 0, z: i as f64 * 230.0, flip_x: false, flip_y: false }).collect(),
+        stack: (0..11)
+            .map(|i| StackLayer {
+                pattern: 0,
+                z: i as f64 * 230.0,
+                flip_x: false,
+                flip_y: false,
+            })
+            .collect(),
         pallet: floor_def,
         load_dims: Dims::new(11935.0, 2280.0, 2530.0),
         total_height: 2530.0,
@@ -273,7 +305,11 @@ pub fn sample_container() -> ContainerSolution {
         volume_eff_pct: 90.3,
         limit: "height".into(),
     };
-    ContainerSolution { container: container_40hc(), via_pallets: Some(via), loose: Some(loose) }
+    ContainerSolution {
+        container: container_40hc(),
+        via_pallets: Some(via),
+        loose: Some(loose),
+    }
 }
 
 pub fn sample_response() -> SolveResponse {
@@ -310,7 +346,8 @@ pub fn sample_response() -> SolveResponse {
         air_before_pct: 30.2,
         air_after_pct: 25.0,
         text: "Maak de doos 5 mm smaller (285 -> 280 mm): 48 i.p.v. 44 per pallet (+9,1%)".into(),
-        text_en: "Make the case 5 mm narrower (285 -> 280 mm): 48 instead of 44 per pallet (+9.1%)".into(),
+        text_en: "Make the case 5 mm narrower (285 -> 280 mm): 48 instead of 44 per pallet (+9.1%)"
+            .into(),
         detail: "8 x 6 per pallet".into(),
     };
     SolveResponse {

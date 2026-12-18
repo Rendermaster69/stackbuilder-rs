@@ -7,7 +7,9 @@
 //! with thousands of cases stays small and renders quickly.
 
 use crate::num::{nl, nl_auto};
-use crate::scene::{Box3, Material, Scene, container_cases_scene, container_pallets_scene, pallet_scene};
+use crate::scene::{
+    Box3, Material, Scene, container_cases_scene, container_pallets_scene, pallet_scene,
+};
 use sb_core::{ContainerSolution, PalletSolution};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
@@ -17,7 +19,8 @@ pub const PLATE_H: f64 = 1136.0;
 pub const VIEW_W: f64 = 960.0;
 pub const VIEW_H: f64 = 760.0;
 const HEADER_H: f64 = 56.0;
-const FONT: &str = "'Segoe UI', 'Helvetica Neue', Arial, Helvetica, 'Liberation Sans', 'DejaVu Sans', sans-serif";
+const FONT: &str =
+    "'Segoe UI', 'Helvetica Neue', Arial, Helvetica, 'Liberation Sans', 'DejaVu Sans', sans-serif";
 const COS30: f64 = 0.866_025_403_784_438_6;
 const SIN30: f64 = 0.5;
 const EPS: f64 = 0.01;
@@ -61,9 +64,24 @@ struct Palette {
 
 fn palette(m: Material) -> Palette {
     match m {
-        Material::Case | Material::Load => Palette { top: "#E3B47E", left: "#B07842", right: "#C99157", stroke: "#5E3B1C" },
-        Material::CaseTipped => Palette { top: "#A5D0F5", left: "#4C86C4", right: "#6BA4DD", stroke: "#1D4A75" },
-        Material::Wood => Palette { top: "#DDC690", left: "#A08350", right: "#BEA06A", stroke: "#6F5830" },
+        Material::Case | Material::Load => Palette {
+            top: "#E3B47E",
+            left: "#B07842",
+            right: "#C99157",
+            stroke: "#5E3B1C",
+        },
+        Material::CaseTipped => Palette {
+            top: "#A5D0F5",
+            left: "#4C86C4",
+            right: "#6BA4DD",
+            stroke: "#1D4A75",
+        },
+        Material::Wood => Palette {
+            top: "#DDC690",
+            left: "#A08350",
+            right: "#BEA06A",
+            stroke: "#6F5830",
+        },
     }
 }
 
@@ -88,9 +106,28 @@ pub fn esc(s: &str) -> String {
 // ------------------------------------------------------------------------------------------
 
 enum Item {
-    Poly { pts: [(f64, f64); 4], fill: &'static str, stroke: &'static str, opacity: f64 },
-    Line { a: (f64, f64), b: (f64, f64), color: &'static str, width: f64, dash: bool },
-    Text { at: (f64, f64), text: String, anchor: &'static str, color: &'static str, size: f64, dx: f64, dy: f64 },
+    Poly {
+        pts: [(f64, f64); 4],
+        fill: &'static str,
+        stroke: &'static str,
+        opacity: f64,
+    },
+    Line {
+        a: (f64, f64),
+        b: (f64, f64),
+        color: &'static str,
+        width: f64,
+        dash: bool,
+    },
+    Text {
+        at: (f64, f64),
+        text: String,
+        anchor: &'static str,
+        color: &'static str,
+        size: f64,
+        dx: f64,
+        dy: f64,
+    },
 }
 
 #[derive(Default)]
@@ -100,13 +137,32 @@ struct Drawing {
 
 impl Drawing {
     fn poly(&mut self, pts: [(f64, f64); 4], fill: &'static str, stroke: &'static str) {
-        self.items.push(Item::Poly { pts, fill, stroke, opacity: 1.0 });
+        self.items.push(Item::Poly {
+            pts,
+            fill,
+            stroke,
+            opacity: 1.0,
+        });
     }
     fn line(&mut self, a: (f64, f64), b: (f64, f64), color: &'static str, width: f64, dash: bool) {
-        self.items.push(Item::Line { a, b, color, width, dash });
+        self.items.push(Item::Line {
+            a,
+            b,
+            color,
+            width,
+            dash,
+        });
     }
     fn text(&mut self, at: (f64, f64), text: String, anchor: &'static str, dx: f64, dy: f64) {
-        self.items.push(Item::Text { at, text, anchor, color: DIM_TEXT, size: 13.0, dx, dy });
+        self.items.push(Item::Text {
+            at,
+            text,
+            anchor,
+            color: DIM_TEXT,
+            size: 13.0,
+            dx,
+            dy,
+        });
     }
     fn bounds(&self) -> Option<(f64, f64, f64, f64)> {
         let mut b = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
@@ -131,7 +187,9 @@ impl Drawing {
 
     /// Fit into the pixel rectangle and write SVG elements.
     fn emit(&self, out: &mut String, x: f64, y: f64, w: f64, h: f64) {
-        let Some((minx, miny, maxx, maxy)) = self.bounds() else { return };
+        let Some((minx, miny, maxx, maxy)) = self.bounds() else {
+            return;
+        };
         let pad = 34.0;
         let bw = (maxx - minx).max(1.0);
         let bh = (maxy - miny).max(1.0);
@@ -142,7 +200,12 @@ impl Drawing {
         let _ = write!(out, r#"<g stroke-width="{sw:.2}" stroke-linejoin="round">"#);
         for it in &self.items {
             match it {
-                Item::Poly { pts, fill, stroke, opacity } => {
+                Item::Poly {
+                    pts,
+                    fill,
+                    stroke,
+                    opacity,
+                } => {
                     out.push_str("<polygon points=\"");
                     for (i, p) in pts.iter().enumerate() {
                         if i > 0 {
@@ -156,7 +219,13 @@ impl Drawing {
                     }
                     out.push_str("/>");
                 }
-                Item::Line { a, b, color, width, dash } => {
+                Item::Line {
+                    a,
+                    b,
+                    color,
+                    width,
+                    dash,
+                } => {
                     let _ = write!(
                         out,
                         r#"<line x1="{:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}" stroke="{color}" stroke-width="{width}"{}/>"#,
@@ -164,10 +233,22 @@ impl Drawing {
                         oy + a.1 * k,
                         ox + b.0 * k,
                         oy + b.1 * k,
-                        if *dash { r#" stroke-dasharray="6 4""# } else { "" }
+                        if *dash {
+                            r#" stroke-dasharray="6 4""#
+                        } else {
+                            ""
+                        }
                     );
                 }
-                Item::Text { at, text, anchor, color, size, dx, dy } => {
+                Item::Text {
+                    at,
+                    text,
+                    anchor,
+                    color,
+                    size,
+                    dx,
+                    dy,
+                } => {
                     let _ = write!(
                         out,
                         r#"<text x="{:.1}" y="{:.1}" text-anchor="{anchor}" fill="{color}" font-size="{size}" font-weight="600" stroke="none">{}</text>"#,
@@ -194,7 +275,10 @@ fn mm(v: f64) -> String {
 // ------------------------------------------------------------------------------------------
 
 fn zkey(b: &Box3) -> (i64, i64) {
-    ((b.min[2] * 10.0).round() as i64, (b.max()[2] * 10.0).round() as i64)
+    (
+        (b.min[2] * 10.0).round() as i64,
+        (b.max()[2] * 10.0).round() as i64,
+    )
 }
 
 fn interval_covered(lo: f64, hi: f64, mut iv: Vec<(f64, f64)>) -> bool {
@@ -247,7 +331,10 @@ fn cull_iso(boxes: &[Box3]) -> Vec<usize> {
                 above.iter().any(|&j| {
                     let o = &boxes[j];
                     let om = o.max();
-                    p.0 >= o.min[0] - EPS && p.0 <= om[0] + EPS && p.1 >= o.min[1] - EPS && p.1 <= om[1] + EPS
+                    p.0 >= o.min[0] - EPS
+                        && p.0 <= om[0] + EPS
+                        && p.1 >= o.min[1] - EPS
+                        && p.1 <= om[1] + EPS
                 })
             })
         });
@@ -285,7 +372,12 @@ fn iso_pt(x: f64, y: f64, z: f64) -> (f64, f64) {
 
 fn iso_bbox(b: &Box3) -> (f64, f64, f64, f64) {
     let m = b.max();
-    ((b.min[0] - m[1]) * COS30, -(m[0] + m[1]) * SIN30 - m[2], (m[0] - b.min[1]) * COS30, -(b.min[0] + b.min[1]) * SIN30 - b.min[2])
+    (
+        (b.min[0] - m[1]) * COS30,
+        -(m[0] + m[1]) * SIN30 - m[2],
+        (m[0] - b.min[1]) * COS30,
+        -(b.min[0] + b.min[1]) * SIN30 - b.min[2],
+    )
 }
 
 /// `a` must be painted before `b` (a is behind b for a viewer at -x, -y, +z).
@@ -314,7 +406,9 @@ fn iso_order(boxes: &[Box3], idx: Vec<usize>) -> Vec<usize> {
             groups.push(vec![i]);
             gmax = b.max()[2];
         } else {
-            groups.last_mut().map(|g| g.push(i));
+            if let Some(g) = groups.last_mut() {
+                g.push(i);
+            }
             gmax = gmax.max(b.max()[2]);
         }
     }
@@ -346,7 +440,8 @@ fn iso_order(boxes: &[Box3], idx: Vec<usize>) -> Vec<usize> {
                 }
             }
         }
-        let mut queue: std::collections::VecDeque<usize> = (0..n).filter(|&i| indeg[i] == 0).collect();
+        let mut queue: std::collections::VecDeque<usize> =
+            (0..n).filter(|&i| indeg[i] == 0).collect();
         let mut done = vec![false; n];
         let mut count = 0;
         while let Some(i) = queue.pop_front() {
@@ -382,7 +477,11 @@ fn cull_ortho(boxes: &[Box3], depth: usize, span: usize) -> Vec<usize> {
         for i in ids {
             let b = &boxes[i];
             let (lo, hi) = (b.min[span], b.max()[span]);
-            let inside: Vec<(f64, f64)> = covered.iter().copied().filter(|(s, e)| *e > lo && *s < hi).collect();
+            let inside: Vec<(f64, f64)> = covered
+                .iter()
+                .copied()
+                .filter(|(s, e)| *e > lo && *s < hi)
+                .collect();
             if !interval_covered(lo, hi, inside) {
                 vis.push(i);
             }
@@ -450,7 +549,11 @@ fn cull_top(boxes: &[Box3]) -> Vec<usize> {
             grid[cell(p.0, p.1)].iter().any(|&j| {
                 let o = &boxes[j as usize];
                 let om = o.max();
-                om[2] > top + EPS && p.0 >= o.min[0] - EPS && p.0 <= om[0] + EPS && p.1 >= o.min[1] - EPS && p.1 <= om[1] + EPS
+                om[2] > top + EPS
+                    && p.0 >= o.min[0] - EPS
+                    && p.0 <= om[0] + EPS
+                    && p.1 >= o.min[1] - EPS
+                    && p.1 <= om[1] + EPS
             })
         });
         if !covered {
@@ -489,12 +592,37 @@ fn draw_iso(scene: &Scene) -> Drawing {
     let mut d = Drawing::default();
     let [l, w, h] = scene.dims;
     if let Some([cl, cw, ch]) = scene.container {
-        let floor = [iso_pt(0.0, 0.0, 0.0), iso_pt(cl, 0.0, 0.0), iso_pt(cl, cw, 0.0), iso_pt(0.0, cw, 0.0)];
+        let floor = [
+            iso_pt(0.0, 0.0, 0.0),
+            iso_pt(cl, 0.0, 0.0),
+            iso_pt(cl, cw, 0.0),
+            iso_pt(0.0, cw, 0.0),
+        ];
         d.poly(floor, "#E2E8F0", "#94A3B8");
-        let back_x = [iso_pt(cl, 0.0, 0.0), iso_pt(cl, cw, 0.0), iso_pt(cl, cw, ch), iso_pt(cl, 0.0, ch)];
-        let back_y = [iso_pt(0.0, cw, 0.0), iso_pt(cl, cw, 0.0), iso_pt(cl, cw, ch), iso_pt(0.0, cw, ch)];
-        d.items.push(Item::Poly { pts: back_x, fill: "#CBD5E1", stroke: "#94A3B8", opacity: 0.45 });
-        d.items.push(Item::Poly { pts: back_y, fill: "#CBD5E1", stroke: "#94A3B8", opacity: 0.35 });
+        let back_x = [
+            iso_pt(cl, 0.0, 0.0),
+            iso_pt(cl, cw, 0.0),
+            iso_pt(cl, cw, ch),
+            iso_pt(cl, 0.0, ch),
+        ];
+        let back_y = [
+            iso_pt(0.0, cw, 0.0),
+            iso_pt(cl, cw, 0.0),
+            iso_pt(cl, cw, ch),
+            iso_pt(0.0, cw, ch),
+        ];
+        d.items.push(Item::Poly {
+            pts: back_x,
+            fill: "#CBD5E1",
+            stroke: "#94A3B8",
+            opacity: 0.45,
+        });
+        d.items.push(Item::Poly {
+            pts: back_y,
+            fill: "#CBD5E1",
+            stroke: "#94A3B8",
+            opacity: 0.35,
+        });
     }
     let vis = cull_iso(&scene.boxes);
     for i in iso_order(&scene.boxes, vis) {
@@ -502,9 +630,36 @@ fn draw_iso(scene: &Scene) -> Drawing {
         let p = palette(b.mat);
         let (x0, y0, z0) = (b.min[0], b.min[1], b.min[2]);
         let [x1, y1, z1] = b.max();
-        d.poly([iso_pt(x0, y0, z0), iso_pt(x0, y1, z0), iso_pt(x0, y1, z1), iso_pt(x0, y0, z1)], p.left, p.stroke);
-        d.poly([iso_pt(x0, y0, z0), iso_pt(x1, y0, z0), iso_pt(x1, y0, z1), iso_pt(x0, y0, z1)], p.right, p.stroke);
-        d.poly([iso_pt(x0, y0, z1), iso_pt(x1, y0, z1), iso_pt(x1, y1, z1), iso_pt(x0, y1, z1)], p.top, p.stroke);
+        d.poly(
+            [
+                iso_pt(x0, y0, z0),
+                iso_pt(x0, y1, z0),
+                iso_pt(x0, y1, z1),
+                iso_pt(x0, y0, z1),
+            ],
+            p.left,
+            p.stroke,
+        );
+        d.poly(
+            [
+                iso_pt(x0, y0, z0),
+                iso_pt(x1, y0, z0),
+                iso_pt(x1, y0, z1),
+                iso_pt(x0, y0, z1),
+            ],
+            p.right,
+            p.stroke,
+        );
+        d.poly(
+            [
+                iso_pt(x0, y0, z1),
+                iso_pt(x1, y0, z1),
+                iso_pt(x1, y1, z1),
+                iso_pt(x0, y1, z1),
+            ],
+            p.top,
+            p.stroke,
+        );
     }
     if let Some([cl, cw, ch]) = scene.container {
         let c = "#64748B";
@@ -513,26 +668,88 @@ fn draw_iso(scene: &Scene) -> Drawing {
         }
         let top = [(0.0, 0.0), (cl, 0.0), (cl, cw), (0.0, cw), (0.0, 0.0)];
         for s in top.windows(2) {
-            d.line(iso_pt(s[0].0, s[0].1, ch), iso_pt(s[1].0, s[1].1, ch), c, 1.0, true);
+            d.line(
+                iso_pt(s[0].0, s[0].1, ch),
+                iso_pt(s[1].0, s[1].1, ch),
+                c,
+                1.0,
+                true,
+            );
         }
     }
     // dimension lines: length along the y=0 edge, width along the x=0 edge, height at the left
     let off = 0.07 * l.max(w).max(h * 0.5);
-    d.line(iso_pt(0.0, -off, 0.0), iso_pt(l, -off, 0.0), DIM_LINE, 1.0, false);
-    d.line(iso_pt(0.0, 0.0, 0.0), iso_pt(0.0, -off * 1.2, 0.0), DIM_LINE, 0.6, false);
-    d.line(iso_pt(l, 0.0, 0.0), iso_pt(l, -off * 1.2, 0.0), DIM_LINE, 0.6, false);
+    d.line(
+        iso_pt(0.0, -off, 0.0),
+        iso_pt(l, -off, 0.0),
+        DIM_LINE,
+        1.0,
+        false,
+    );
+    d.line(
+        iso_pt(0.0, 0.0, 0.0),
+        iso_pt(0.0, -off * 1.2, 0.0),
+        DIM_LINE,
+        0.6,
+        false,
+    );
+    d.line(
+        iso_pt(l, 0.0, 0.0),
+        iso_pt(l, -off * 1.2, 0.0),
+        DIM_LINE,
+        0.6,
+        false,
+    );
     d.text(iso_pt(l / 2.0, -off, 0.0), mm(l), "start", 6.0, 16.0);
-    d.line(iso_pt(-off, 0.0, 0.0), iso_pt(-off, w, 0.0), DIM_LINE, 1.0, false);
-    d.line(iso_pt(0.0, 0.0, 0.0), iso_pt(-off * 1.2, 0.0, 0.0), DIM_LINE, 0.6, false);
-    d.line(iso_pt(0.0, w, 0.0), iso_pt(-off * 1.2, w, 0.0), DIM_LINE, 0.6, false);
+    d.line(
+        iso_pt(-off, 0.0, 0.0),
+        iso_pt(-off, w, 0.0),
+        DIM_LINE,
+        1.0,
+        false,
+    );
+    d.line(
+        iso_pt(0.0, 0.0, 0.0),
+        iso_pt(-off * 1.2, 0.0, 0.0),
+        DIM_LINE,
+        0.6,
+        false,
+    );
+    d.line(
+        iso_pt(0.0, w, 0.0),
+        iso_pt(-off * 1.2, w, 0.0),
+        DIM_LINE,
+        0.6,
+        false,
+    );
     d.text(iso_pt(-off, w / 2.0, 0.0), mm(w), "end", -6.0, 16.0);
-    d.line(iso_pt(-off, w, 0.0), iso_pt(-off, w, h), DIM_LINE, 1.0, false);
-    d.line(iso_pt(0.0, w, h), iso_pt(-off * 1.2, w, h), DIM_LINE, 0.6, false);
+    d.line(
+        iso_pt(-off, w, 0.0),
+        iso_pt(-off, w, h),
+        DIM_LINE,
+        1.0,
+        false,
+    );
+    d.line(
+        iso_pt(0.0, w, h),
+        iso_pt(-off * 1.2, w, h),
+        DIM_LINE,
+        0.6,
+        false,
+    );
     d.text(iso_pt(-off, w, h / 2.0), mm(h), "end", -8.0, 4.0);
     d
 }
 
-fn rect(d: &mut Drawing, u0: f64, v0: f64, u1: f64, v1: f64, fill: &'static str, stroke: &'static str) {
+fn rect(
+    d: &mut Drawing,
+    u0: f64,
+    v0: f64,
+    u1: f64,
+    v1: f64,
+    fill: &'static str,
+    stroke: &'static str,
+) {
     d.poly([(u0, v0), (u1, v0), (u1, v1), (u0, v1)], fill, stroke);
 }
 
@@ -623,14 +840,28 @@ pub struct Visual {
 }
 
 fn approx_text_w(s: &str, size: f64) -> f64 {
-    s.chars().map(|c| if c.is_ascii_uppercase() || c == 'm' || c == 'w' { 0.66 } else if c == ' ' { 0.3 } else { 0.55 }).sum::<f64>()
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_uppercase() || c == 'm' || c == 'w' {
+                0.66
+            } else if c == ' ' {
+                0.3
+            } else {
+                0.55
+            }
+        })
+        .sum::<f64>()
         * size
 }
 
 impl Visual {
     /// A pallet option. `label` e.g. "Optie 1" or "Pallet".
     pub fn pallet(sol: &PalletSolution, label: &str) -> Visual {
-        let pallet_name = if sol.pallet.id.is_empty() { sol.pallet.name.clone() } else { sol.pallet.id.clone() };
+        let pallet_name = if sol.pallet.id.is_empty() {
+            sol.pallet.name.clone()
+        } else {
+            sol.pallet.id.clone()
+        };
         let title = if pallet_name.is_empty() {
             format!("{label}: {} st", nl(sol.count as f64, 0))
         } else {
@@ -646,16 +877,27 @@ impl Visual {
             chips.insert(1, format!("{} producten", nl(sol.units as f64, 0)));
         }
         chips.retain(|c| !c.trim().is_empty());
-        Visual { scene: pallet_scene(sol), title, chips }
+        Visual {
+            scene: pallet_scene(sol),
+            title,
+            chips,
+        }
     }
 
     /// Pallets in a container (None when there is no pallet load).
-    pub fn container_pallets(c: &ContainerSolution, pallet: Option<&PalletSolution>) -> Option<Visual> {
+    pub fn container_pallets(
+        c: &ContainerSolution,
+        pallet: Option<&PalletSolution>,
+    ) -> Option<Visual> {
         let load = c.via_pallets.as_ref()?;
         if load.floor.places.is_empty() {
             return None;
         }
-        let id = if c.container.id.is_empty() { c.container.name.clone() } else { c.container.id.clone() };
+        let id = if c.container.id.is_empty() {
+            c.container.name.clone()
+        } else {
+            c.container.id.clone()
+        };
         let title = format!("Container {id}: {} pallets", nl(load.count as f64, 0));
         let mut chips = vec![
             format!("{} st", nl(load.units as f64, 0)),
@@ -665,7 +907,11 @@ impl Visual {
         if load.tiers > 1 {
             chips.push(format!("{} hoog gestapeld", load.tiers));
         }
-        Some(Visual { scene: container_pallets_scene(&c.container, load, pallet), title, chips })
+        Some(Visual {
+            scene: container_pallets_scene(&c.container, load, pallet),
+            title,
+            chips,
+        })
     }
 
     /// Loose cases in a container (None when there is no loose load).
@@ -674,13 +920,24 @@ impl Visual {
         if load.count == 0 {
             return None;
         }
-        let id = if c.container.id.is_empty() { c.container.name.clone() } else { c.container.id.clone() };
+        let id = if c.container.id.is_empty() {
+            c.container.name.clone()
+        } else {
+            c.container.id.clone()
+        };
         let title = format!("Container {id}: {} dozen los", nl(load.count as f64, 0));
-        let mut chips = vec![format!("{} kg", nl_auto(load.weight, 0)), format!("vulling {}%", nl(load.volume_eff_pct, 1))];
+        let mut chips = vec![
+            format!("{} kg", nl_auto(load.weight, 0)),
+            format!("vulling {}%", nl(load.volume_eff_pct, 1)),
+        ];
         if let Some(s) = &load.stack {
             chips.insert(0, format!("{} lagen", s.layers));
         }
-        Some(Visual { scene: container_cases_scene(&c.container, load), title, chips })
+        Some(Visual {
+            scene: container_cases_scene(&c.container, load),
+            title,
+            chips,
+        })
     }
 
     fn subtitle(&self, view: View) -> String {
@@ -688,7 +945,11 @@ impl Visual {
         match view {
             View::Iso => {
                 let n = self.scene.case_count();
-                if n > 0 { format!("{} dozen", nl(n as f64, 0)) } else { String::new() }
+                if n > 0 {
+                    format!("{} dozen", nl(n as f64, 0))
+                } else {
+                    String::new()
+                }
             }
             View::Front => format!("breedte {} x hoogte {} mm", mm(w), mm(h)),
             View::Side => format!("lengte {} x hoogte {} mm", mm(l), mm(h)),
@@ -774,7 +1035,12 @@ impl Visual {
         let gap = 10.0;
         let pw = (PLATE_W - 3.0 * gap) / 2.0;
         let ph = (PLATE_H - HEADER_H - 3.0 * gap) / 2.0;
-        let views = [(View::Iso, 0, 0), (View::Front, 1, 0), (View::Side, 0, 1), (View::Top, 1, 1)];
+        let views = [
+            (View::Iso, 0, 0),
+            (View::Front, 1, 0),
+            (View::Side, 0, 1),
+            (View::Top, 1, 1),
+        ];
         for (v, cx, cy) in views {
             let x = gap + cx as f64 * (pw + gap);
             let y = HEADER_H + gap + cy as f64 * (ph + gap);
@@ -792,7 +1058,14 @@ impl Visual {
             r##"<svg xmlns="http://www.w3.org/2000/svg" width="{VIEW_W}" height="{VIEW_H}" viewBox="0 0 {VIEW_W} {VIEW_H}" font-family="{FONT}"><rect width="100%" height="100%" fill="#F1F5F9"/>"##
         );
         self.header(&mut out, VIEW_W);
-        self.panel(&mut out, view, 10.0, HEADER_H + 10.0, VIEW_W - 20.0, VIEW_H - HEADER_H - 20.0);
+        self.panel(
+            &mut out,
+            view,
+            10.0,
+            HEADER_H + 10.0,
+            VIEW_W - 20.0,
+            VIEW_H - HEADER_H - 20.0,
+        );
         out.push_str("</svg>");
         out
     }
@@ -800,7 +1073,10 @@ impl Visual {
     /// Just the isometric drawing, no header (for inline report thumbnails).
     pub fn thumb_svg(&self, w: f64, h: f64) -> String {
         let mut out = String::with_capacity(16 * 1024);
-        let _ = write!(out, r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" font-family="{FONT}">"#);
+        let _ = write!(
+            out,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" font-family="{FONT}">"#
+        );
         let mut d = draw_iso(&self.scene);
         d.items.retain(|i| !matches!(i, Item::Text { .. }));
         d.emit(&mut out, 0.0, 0.0, w, h);
@@ -838,8 +1114,19 @@ mod tests {
         assert!(vis.len() < n / 3, "{} of {n}", vis.len());
         // all top-layer boxes stay visible
         let top = v.scene.boxes.iter().map(|b| b.max()[2]).fold(0.0, f64::max);
-        let tops = v.scene.boxes.iter().enumerate().filter(|(_, b)| (b.max()[2] - top).abs() < 1e-6).count();
-        assert!(vis.iter().filter(|&&i| (v.scene.boxes[i].max()[2] - top).abs() < 1e-6).count() == tops);
+        let tops = v
+            .scene
+            .boxes
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| (b.max()[2] - top).abs() < 1e-6)
+            .count();
+        assert!(
+            vis.iter()
+                .filter(|&&i| (v.scene.boxes[i].max()[2] - top).abs() < 1e-6)
+                .count()
+                == tops
+        );
         let front = cull_ortho(&v.scene.boxes, 0, 1);
         assert_eq!(front.len(), 8 * 11);
         let topv = cull_top(&v.scene.boxes);
@@ -856,7 +1143,8 @@ mod tests {
             for b in 0..s.boxes.len() {
                 let (ba, bb) = (&s.boxes[a], &s.boxes[b]);
                 let (p, q) = (iso_bbox(ba), iso_bbox(bb));
-                let overlap = !(p.0 >= q.2 - EPS || q.0 >= p.2 - EPS || p.1 >= q.3 - EPS || q.1 >= p.3 - EPS);
+                let overlap =
+                    !(p.0 >= q.2 - EPS || q.0 >= p.2 - EPS || p.1 >= q.3 - EPS || q.1 >= p.3 - EPS);
                 if a != b && overlap && behind(ba, bb) && !behind(bb, ba) {
                     assert!(pos[&a] < pos[&b], "{ba:?} must be drawn before {bb:?}");
                 }

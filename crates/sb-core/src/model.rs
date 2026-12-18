@@ -32,7 +32,11 @@ pub struct Dims {
 
 impl Dims {
     pub const fn new(length: Mm, width: Mm, height: Mm) -> Self {
-        Self { length, width, height }
+        Self {
+            length,
+            width,
+            height,
+        }
     }
     pub fn volume(&self) -> f64 {
         self.length * self.width * self.height
@@ -44,8 +48,12 @@ impl Dims {
         Self::new(a[0], a[1], a[2])
     }
     pub fn is_valid(&self) -> bool {
-        self.length > 0.0 && self.width > 0.0 && self.height > 0.0
-            && self.length.is_finite() && self.width.is_finite() && self.height.is_finite()
+        self.length > 0.0
+            && self.width > 0.0
+            && self.height > 0.0
+            && self.length.is_finite()
+            && self.width.is_finite()
+            && self.height.is_finite()
     }
 }
 
@@ -80,7 +88,10 @@ pub struct Orient {
 }
 
 impl Orient {
-    pub const UPRIGHT: Orient = Orient { vertical: Axis::Height, swapped: false };
+    pub const UPRIGHT: Orient = Orient {
+        vertical: Axis::Height,
+        swapped: false,
+    };
 
     /// Size of `d` along x, y, z when placed with this orientation.
     pub fn placed(&self, d: Dims) -> Dims {
@@ -90,7 +101,11 @@ impl Orient {
             Axis::Width => (0, 2),
             Axis::Height => (0, 1),
         };
-        let (x, y) = if self.swapped { (a[j], a[i]) } else { (a[i], a[j]) };
+        let (x, y) = if self.swapped {
+            (a[j], a[i])
+        } else {
+            (a[i], a[j])
+        };
         Dims::new(x, y, a[self.vertical.index()])
     }
 }
@@ -139,7 +154,9 @@ impl<'de> Deserialize<'de> for Orientations {
             Raw::Mask(m) => Ok(Orientations(m)),
             Raw::Name(n) => match n.trim().to_ascii_lowercase().as_str() {
                 "all" | "any" | "alle" | "" => Ok(Orientations::ALL),
-                "upright" | "up" | "rechtop" | "thissideup" | "this side up" => Ok(Orientations::UPRIGHT),
+                "upright" | "up" | "rechtop" | "thissideup" | "this side up" => {
+                    Ok(Orientations::UPRIGHT)
+                }
                 "flat" | "plat" => Ok(Orientations([false, true, true])),
                 other => Err(serde::de::Error::custom(format!(
                     "unknown orientations '{other}', use upright | all | flat | [l,w,h]"
@@ -398,8 +415,14 @@ impl<'de> Deserialize<'de> for Overhang {
             Two([f64; 2]),
         }
         Ok(match Raw::deserialize(d)? {
-            Raw::One(v) => Overhang { length: v, width: v },
-            Raw::Two([l, w]) => Overhang { length: l, width: w },
+            Raw::One(v) => Overhang {
+                length: v,
+                width: v,
+            },
+            Raw::Two([l, w]) => Overhang {
+                length: l,
+                width: w,
+            },
         })
     }
 }
@@ -462,9 +485,10 @@ pub struct Margins {
     pub height_wall_layers: u32,
     /// Allowed bulge / measurement tolerance of a filled case (mm, total per dimension).
     pub case_bulge: Mm,
-    /// Free space kept at the container doors (mm, along the length).
+    /// Free space kept at the container doors (mm, along the length). Default 0, like the old
+    /// engine (25 EUR pallets in a 40HC); a tight load gives an info message instead.
     pub container_door_gap: Mm,
-    /// Free space kept along the container side walls (mm, total).
+    /// Free space kept along the container side walls (mm, total). Default 0 (see above).
     pub container_side_gap: Mm,
     /// Free space kept under the container roof (mm).
     pub container_top_gap: Mm,
@@ -482,8 +506,8 @@ impl Default for Margins {
             outer_wall: 4.0,
             height_wall_layers: 4,
             case_bulge: 0.0,
-            container_door_gap: 50.0,
-            container_side_gap: 20.0,
+            container_door_gap: 0.0,
+            container_side_gap: 0.0,
             container_top_gap: 30.0,
             pallet_gap: 0.0,
         }

@@ -13,7 +13,8 @@
 //! source of truth on start-up.
 
 use sb_core::{
-    BlisterSpec, CaseSpec, ContainerInput, Costs, CustomerBook, Margins, PalletInput, ProductSpec, SolveRequest, SolveResponse,
+    BlisterSpec, CaseSpec, ContainerInput, Costs, CustomerBook, Margins, PalletInput, ProductSpec,
+    SolveRequest, SolveResponse,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -246,7 +247,12 @@ pub fn now_iso() -> String {
 
 /// Ids in URLs: keep it to safe characters.
 pub fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 128 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) && !id.starts_with('.')
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && !id.starts_with('.')
 }
 
 impl Store {
@@ -254,7 +260,8 @@ impl Store {
     /// built-in defaults merged with the plugin's `Documents/StackBuilder-resultaten/klanten.json`
     /// when that exists (`import_plugin_book`).
     pub fn open(dir: &Path, import_plugin_book: bool) -> anyhow::Result<Store> {
-        std::fs::create_dir_all(dir).map_err(|e| anyhow::anyhow!("data folder {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir)
+            .map_err(|e| anyhow::anyhow!("data folder {}: {e}", dir.display()))?;
         std::fs::create_dir_all(dir.join("calculations"))?;
         std::fs::create_dir_all(dir.join("batches"))?;
         let book_path = dir.join(sb_io::paths::CUSTOMER_BOOK_FILE);
@@ -285,7 +292,8 @@ impl Store {
         };
         let settings = read_json(&dir.join("settings.json")).unwrap_or_default();
         let products = read_json(&dir.join("products.json")).unwrap_or_default();
-        let calcs = read_json::<Vec<CalcSummary>>(&dir.join("calculations").join("index.json")).unwrap_or_else(|| Self::rebuild_index(dir));
+        let calcs = read_json::<Vec<CalcSummary>>(&dir.join("calculations").join("index.json"))
+            .unwrap_or_else(|| Self::rebuild_index(dir));
         Ok(Store {
             dir: dir.to_path_buf(),
             profiles: RwLock::new(Arc::new(book)),
@@ -300,7 +308,9 @@ impl Store {
         if let Ok(rd) = std::fs::read_dir(dir.join("calculations")) {
             for e in rd.flatten() {
                 let p = e.path();
-                if p.extension().is_some_and(|x| x == "json") && p.file_stem().is_some_and(|s| s != "index") {
+                if p.extension().is_some_and(|x| x == "json")
+                    && p.file_stem().is_some_and(|s| s != "index")
+                {
                     if let Some(c) = read_json::<Calculation>(&p) {
                         out.push(CalcSummary::of(&c));
                     }
@@ -343,7 +353,10 @@ impl Store {
     // -- products --------------------------------------------------------------------------
 
     pub fn products(&self) -> Vec<ProductRecord> {
-        self.products.read().map(|g| g.values().cloned().collect()).unwrap_or_default()
+        self.products
+            .read()
+            .map(|g| g.values().cloned().collect())
+            .unwrap_or_default()
     }
 
     pub fn product(&self, id: &str) -> Option<ProductRecord> {
@@ -352,9 +365,16 @@ impl Store {
 
     /// Insert or replace. Returns the stored record.
     pub fn put_product(&self, mut p: ProductRecord) -> std::io::Result<ProductRecord> {
-        let mut g = self.products.write().map_err(|_| std::io::Error::other("lock poisoned"))?;
+        let mut g = self
+            .products
+            .write()
+            .map_err(|_| std::io::Error::other("lock poisoned"))?;
         let now = now_iso();
-        p.created_at = g.get(&p.id).and_then(|o| o.created_at.clone()).or(p.created_at).or(Some(now.clone()));
+        p.created_at = g
+            .get(&p.id)
+            .and_then(|o| o.created_at.clone())
+            .or(p.created_at)
+            .or(Some(now.clone()));
         p.updated_at = Some(now);
         g.insert(p.id.clone(), p.clone());
         write_json(&self.dir.join("products.json"), &*g)?;
@@ -362,7 +382,10 @@ impl Store {
     }
 
     pub fn delete_product(&self, id: &str) -> std::io::Result<bool> {
-        let mut g = self.products.write().map_err(|_| std::io::Error::other("lock poisoned"))?;
+        let mut g = self
+            .products
+            .write()
+            .map_err(|_| std::io::Error::other("lock poisoned"))?;
         let existed = g.remove(id).is_some();
         if existed {
             write_json(&self.dir.join("products.json"), &*g)?;
@@ -373,12 +396,23 @@ impl Store {
     // -- calculations ----------------------------------------------------------------------
 
     pub fn calc_by_idempotency_key(&self, key: &str) -> Option<String> {
-        self.calcs.read().ok()?.iter().find(|c| c.idempotency_key.as_deref() == Some(key)).map(|c| c.id.clone())
+        self.calcs
+            .read()
+            .ok()?
+            .iter()
+            .find(|c| c.idempotency_key.as_deref() == Some(key))
+            .map(|c| c.id.clone())
     }
 
     pub fn insert_calc(&self, c: &Calculation) -> std::io::Result<()> {
-        write_json(&self.dir.join("calculations").join(format!("{}.json", c.id)), c)?;
-        let mut g = self.calcs.write().map_err(|_| std::io::Error::other("lock poisoned"))?;
+        write_json(
+            &self.dir.join("calculations").join(format!("{}.json", c.id)),
+            c,
+        )?;
+        let mut g = self
+            .calcs
+            .write()
+            .map_err(|_| std::io::Error::other("lock poisoned"))?;
         g.retain(|x| x.id != c.id);
         g.push(CalcSummary::of(c));
         write_json(&self.dir.join("calculations").join("index.json"), &*g)
@@ -397,14 +431,22 @@ impl Store {
             Ok(g) => g,
             Err(_) => return vec![],
         };
-        g.iter().rev().filter(|c| external_id.is_none_or(|e| c.external_id.as_deref() == Some(e))).take(limit).cloned().collect()
+        g.iter()
+            .rev()
+            .filter(|c| external_id.is_none_or(|e| c.external_id.as_deref() == Some(e)))
+            .take(limit)
+            .cloned()
+            .collect()
     }
 
     pub fn delete_calc(&self, id: &str) -> std::io::Result<bool> {
         if !valid_id(id) {
             return Ok(false);
         }
-        let mut g = self.calcs.write().map_err(|_| std::io::Error::other("lock poisoned"))?;
+        let mut g = self
+            .calcs
+            .write()
+            .map_err(|_| std::io::Error::other("lock poisoned"))?;
         let before = g.len();
         g.retain(|x| x.id != id);
         let existed = g.len() != before;

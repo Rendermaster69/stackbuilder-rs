@@ -19,22 +19,115 @@ struct PalletRow {
 }
 
 const PALLETS: &[PalletRow] = &[
-    PalletRow { id: "EUR", name: "EUR-pallet (EPAL 1)", l: 1200.0, w: 800.0, h: 144.0, kg: 25.0, max_load: 1500.0,
-        aliases: &["eur", "eur1", "epal", "epal1", "euro", "europallet", "europal", "eurpallet", "1200x800"] },
-    PalletRow { id: "EUR2", name: "Industriepallet / blokpallet (EPAL 2)", l: 1200.0, w: 1000.0, h: 144.0, kg: 33.0, max_load: 1500.0,
-        aliases: &["eur2", "epal2", "industrie", "industriepallet", "industry", "blok", "blokpallet", "block", "1200x1000"] },
-    PalletRow { id: "EUR6", name: "Halve pallet / displaypallet (EPAL 6)", l: 800.0, w: 600.0, h: 144.0, kg: 9.5, max_load: 500.0,
-        aliases: &["eur6", "epal6", "half", "halve", "halvepallet", "display", "displaypallet", "800x600"] },
-    PalletRow { id: "KWART", name: "Kwartpallet", l: 600.0, w: 400.0, h: 144.0, kg: 5.0, max_load: 250.0,
-        aliases: &["kwart", "kwartpallet", "quarter", "eurkwart", "600x400"] },
-    PalletRow { id: "UK", name: "UK-pallet (GKN)", l: 1200.0, w: 1000.0, h: 150.0, kg: 30.0, max_load: 1250.0,
-        aliases: &["uk", "ukpallet", "gkn", "british"] },
-    PalletRow { id: "US", name: "US GMA-pallet (48x40 in)", l: 1219.0, w: 1016.0, h: 140.0, kg: 17.0, max_load: 1250.0,
-        aliases: &["us", "usa", "gma", "uspallet", "48x40", "1219x1016"] },
-    PalletRow { id: "CHEP", name: "CHEP-pallet (blauw)", l: 1200.0, w: 1000.0, h: 150.0, kg: 31.0, max_load: 1250.0,
-        aliases: &["chep", "cheppallet", "blauw"] },
-    PalletRow { id: "ASIA", name: "Aziatische pallet T11", l: 1100.0, w: 1100.0, h: 150.0, kg: 25.0, max_load: 1000.0,
-        aliases: &["asia", "asian", "azie", "t11", "jis", "1100x1100"] },
+    PalletRow {
+        id: "EUR",
+        name: "EUR-pallet (EPAL 1)",
+        l: 1200.0,
+        w: 800.0,
+        h: 144.0,
+        kg: 25.0,
+        max_load: 1500.0,
+        aliases: &[
+            "eur",
+            "eur1",
+            "epal",
+            "epal1",
+            "euro",
+            "europallet",
+            "europal",
+            "eurpallet",
+            "1200x800",
+        ],
+    },
+    PalletRow {
+        id: "EUR2",
+        name: "Industriepallet / blokpallet (EPAL 2)",
+        l: 1200.0,
+        w: 1000.0,
+        h: 144.0,
+        kg: 33.0,
+        max_load: 1500.0,
+        aliases: &[
+            "eur2",
+            "epal2",
+            "industrie",
+            "industriepallet",
+            "industry",
+            "blok",
+            "blokpallet",
+            "block",
+            "1200x1000",
+        ],
+    },
+    PalletRow {
+        id: "EUR6",
+        name: "Halve pallet / displaypallet (EPAL 6)",
+        l: 800.0,
+        w: 600.0,
+        h: 144.0,
+        kg: 9.5,
+        max_load: 500.0,
+        aliases: &[
+            "eur6",
+            "epal6",
+            "half",
+            "halve",
+            "halvepallet",
+            "display",
+            "displaypallet",
+            "800x600",
+        ],
+    },
+    PalletRow {
+        id: "KWART",
+        name: "Kwartpallet",
+        l: 600.0,
+        w: 400.0,
+        h: 144.0,
+        kg: 5.0,
+        max_load: 250.0,
+        aliases: &["kwart", "kwartpallet", "quarter", "eurkwart", "600x400"],
+    },
+    PalletRow {
+        id: "UK",
+        name: "UK-pallet (GKN)",
+        l: 1200.0,
+        w: 1000.0,
+        h: 150.0,
+        kg: 30.0,
+        max_load: 1250.0,
+        aliases: &["uk", "ukpallet", "gkn", "british"],
+    },
+    PalletRow {
+        id: "US",
+        name: "US GMA-pallet (48x40 in)",
+        l: 1219.0,
+        w: 1016.0,
+        h: 140.0,
+        kg: 17.0,
+        max_load: 1250.0,
+        aliases: &["us", "usa", "gma", "uspallet", "48x40", "1219x1016"],
+    },
+    PalletRow {
+        id: "CHEP",
+        name: "CHEP-pallet (blauw)",
+        l: 1200.0,
+        w: 1000.0,
+        h: 150.0,
+        kg: 31.0,
+        max_load: 1250.0,
+        aliases: &["chep", "cheppallet", "blauw"],
+    },
+    PalletRow {
+        id: "ASIA",
+        name: "Aziatische pallet T11",
+        l: 1100.0,
+        w: 1100.0,
+        h: 150.0,
+        kg: 25.0,
+        max_load: 1000.0,
+        aliases: &["asia", "asian", "azie", "t11", "jis", "1100x1100"],
+    },
 ];
 
 struct ContainerRow {
@@ -50,20 +143,105 @@ struct ContainerRow {
 }
 
 const CONTAINERS: &[ContainerRow] = &[
-    ContainerRow { id: "20ft", name: "20ft container (20' DV)", l: 5898.0, w: 2352.0, h: 2393.0, door: Some((2340.0, 2280.0)),
-        payload: 28200.0, tare: Some(2200.0), aliases: &["20", "20ft", "20dv", "20gp", "20dc", "20voet", "20feet", "20foot"] },
-    ContainerRow { id: "40ft", name: "40ft container (40' DV)", l: 12032.0, w: 2352.0, h: 2393.0, door: Some((2340.0, 2280.0)),
-        payload: 26500.0, tare: Some(3750.0), aliases: &["40", "40ft", "40dv", "40gp", "40dc", "40voet", "40feet", "40foot"] },
-    ContainerRow { id: "40HC", name: "40ft High Cube (40' HC)", l: 12032.0, w: 2352.0, h: 2698.0, door: Some((2340.0, 2585.0)),
-        payload: 26500.0, tare: Some(3900.0), aliases: &["40hc", "40hq", "hc", "hq", "40highcube", "highcube", "40fthc", "40fthq"] },
-    ContainerRow { id: "45HC", name: "45ft High Cube (45' HC)", l: 13556.0, w: 2352.0, h: 2698.0, door: Some((2340.0, 2585.0)),
-        payload: 27600.0, tare: Some(4800.0), aliases: &["45", "45hc", "45hq", "45ft", "45fthc", "45highcube"] },
-    ContainerRow { id: "trailer", name: "Trailer / oplegger (13,6 m)", l: 13600.0, w: 2450.0, h: 2700.0, door: None,
-        payload: 24000.0, tare: None, aliases: &["trailer", "oplegger", "semi", "semitrailer", "tautliner", "136", "13600", "vrachtwagen"] },
-    ContainerRow { id: "mega", name: "Megatrailer (13,6 m, 3 m hoog)", l: 13600.0, w: 2450.0, h: 3000.0, door: None,
-        payload: 24000.0, tare: None, aliases: &["mega", "megatrailer", "jumbo", "megaoplegger"] },
-    ContainerRow { id: "bakwagen", name: "Bakwagen (7,2 m)", l: 7200.0, w: 2450.0, h: 2500.0, door: None,
-        payload: 8000.0, tare: None, aliases: &["bakwagen", "truck", "rigid", "boxtruck", "motorwagen", "72"] },
+    ContainerRow {
+        id: "20ft",
+        name: "20ft container (20' DV)",
+        l: 5898.0,
+        w: 2352.0,
+        h: 2393.0,
+        door: Some((2340.0, 2280.0)),
+        payload: 28200.0,
+        tare: Some(2200.0),
+        aliases: &[
+            "20", "20ft", "20dv", "20gp", "20dc", "20voet", "20feet", "20foot",
+        ],
+    },
+    ContainerRow {
+        id: "40ft",
+        name: "40ft container (40' DV)",
+        l: 12032.0,
+        w: 2352.0,
+        h: 2393.0,
+        door: Some((2340.0, 2280.0)),
+        payload: 26500.0,
+        tare: Some(3750.0),
+        aliases: &[
+            "40", "40ft", "40dv", "40gp", "40dc", "40voet", "40feet", "40foot",
+        ],
+    },
+    ContainerRow {
+        id: "40HC",
+        name: "40ft High Cube (40' HC)",
+        l: 12032.0,
+        w: 2352.0,
+        h: 2698.0,
+        door: Some((2340.0, 2585.0)),
+        payload: 26500.0,
+        tare: Some(3900.0),
+        aliases: &[
+            "40hc",
+            "40hq",
+            "hc",
+            "hq",
+            "40highcube",
+            "highcube",
+            "40fthc",
+            "40fthq",
+        ],
+    },
+    ContainerRow {
+        id: "45HC",
+        name: "45ft High Cube (45' HC)",
+        l: 13556.0,
+        w: 2352.0,
+        h: 2698.0,
+        door: Some((2340.0, 2585.0)),
+        payload: 27600.0,
+        tare: Some(4800.0),
+        aliases: &["45", "45hc", "45hq", "45ft", "45fthc", "45highcube"],
+    },
+    ContainerRow {
+        id: "trailer",
+        name: "Trailer / oplegger (13,6 m)",
+        l: 13600.0,
+        w: 2450.0,
+        h: 2700.0,
+        door: None,
+        payload: 24000.0,
+        tare: None,
+        aliases: &[
+            "trailer",
+            "oplegger",
+            "semi",
+            "semitrailer",
+            "tautliner",
+            "136",
+            "13600",
+            "vrachtwagen",
+        ],
+    },
+    ContainerRow {
+        id: "mega",
+        name: "Megatrailer (13,6 m, 3 m hoog)",
+        l: 13600.0,
+        w: 2450.0,
+        h: 3000.0,
+        door: None,
+        payload: 24000.0,
+        tare: None,
+        aliases: &["mega", "megatrailer", "jumbo", "megaoplegger"],
+    },
+    ContainerRow {
+        id: "bakwagen",
+        name: "Bakwagen (7,2 m)",
+        l: 7200.0,
+        w: 2450.0,
+        h: 2500.0,
+        door: None,
+        payload: 8000.0,
+        tare: None,
+        aliases: &["bakwagen", "truck", "rigid", "boxtruck", "motorwagen", "72"],
+    },
 ];
 
 struct FluteRow {
@@ -76,14 +254,62 @@ struct FluteRow {
 
 /// Typical values: thickness (mm), ECT (kN/m), board weight (kg/m2).
 const FLUTES: &[FluteRow] = &[
-    FluteRow { flute: Flute::F, name: "F-golf (microgolf)", t: 0.8, ect: 3.5, g: 0.35 },
-    FluteRow { flute: Flute::E, name: "E-golf", t: 1.5, ect: 4.5, g: 0.45 },
-    FluteRow { flute: Flute::B, name: "B-golf", t: 3.0, ect: 5.5, g: 0.55 },
-    FluteRow { flute: Flute::C, name: "C-golf", t: 4.0, ect: 6.5, g: 0.6 },
-    FluteRow { flute: Flute::A, name: "A-golf", t: 5.0, ect: 7.0, g: 0.65 },
-    FluteRow { flute: Flute::Eb, name: "EB dubbelgolf", t: 4.5, ect: 9.0, g: 0.85 },
-    FluteRow { flute: Flute::Bc, name: "BC dubbelgolf", t: 7.0, ect: 11.0, g: 1.0 },
-    FluteRow { flute: Flute::Carton, name: "Vouwkarton (geen golf)", t: 0.6, ect: 2.0, g: 0.35 },
+    FluteRow {
+        flute: Flute::F,
+        name: "F-golf (microgolf)",
+        t: 0.8,
+        ect: 3.5,
+        g: 0.35,
+    },
+    FluteRow {
+        flute: Flute::E,
+        name: "E-golf",
+        t: 1.5,
+        ect: 4.5,
+        g: 0.45,
+    },
+    FluteRow {
+        flute: Flute::B,
+        name: "B-golf",
+        t: 3.0,
+        ect: 5.5,
+        g: 0.55,
+    },
+    FluteRow {
+        flute: Flute::C,
+        name: "C-golf",
+        t: 4.0,
+        ect: 6.5,
+        g: 0.6,
+    },
+    FluteRow {
+        flute: Flute::A,
+        name: "A-golf",
+        t: 5.0,
+        ect: 7.0,
+        g: 0.65,
+    },
+    FluteRow {
+        flute: Flute::Eb,
+        name: "EB dubbelgolf",
+        t: 4.5,
+        ect: 9.0,
+        g: 0.85,
+    },
+    FluteRow {
+        flute: Flute::Bc,
+        name: "BC dubbelgolf",
+        t: 7.0,
+        ect: 11.0,
+        g: 1.0,
+    },
+    FluteRow {
+        flute: Flute::Carton,
+        name: "Vouwkarton (geen golf)",
+        t: 0.6,
+        ect: 2.0,
+        g: 0.35,
+    },
 ];
 
 fn pallet_def(r: &PalletRow) -> PalletDef {
@@ -122,7 +348,13 @@ pub fn all() -> Presets {
 }
 
 fn flute_row_info(r: &FluteRow) -> FluteInfo {
-    FluteInfo { flute: r.flute, name: format!("{} (typische waarden)", r.name), thickness: r.t, ect: r.ect, grammage: r.g }
+    FluteInfo {
+        flute: r.flute,
+        name: format!("{} (typische waarden)", r.name),
+        thickness: r.t,
+        ect: r.ect,
+        grammage: r.g,
+    }
 }
 
 /// Typical board values for a flute.
@@ -131,7 +363,13 @@ pub fn flute(f: Flute) -> FluteInfo {
         .iter()
         .find(|r| r.flute == f)
         .map(flute_row_info)
-        .unwrap_or(FluteInfo { flute: Flute::C, name: "C-golf".into(), thickness: 4.0, ect: 6.5, grammage: 0.6 })
+        .unwrap_or(FluteInfo {
+            flute: Flute::C,
+            name: "C-golf".into(),
+            thickness: 4.0,
+            ect: 6.5,
+            grammage: 0.6,
+        })
 }
 
 /// Corrugated flute whose thickness is closest to `t` (mm). Folding carton below 1 mm.
@@ -143,7 +381,12 @@ pub fn flute_for_thickness(t: f64) -> Flute {
     let mut bd = f64::INFINITY;
     for r in FLUTES {
         // single-wall preferred on ties (EB 4.5 vs C 4.0 / A 5.0)
-        let d = (r.t - t).abs() + if matches!(r.flute, Flute::Eb | Flute::Bc) { 0.01 } else { 0.0 };
+        let d = (r.t - t).abs()
+            + if matches!(r.flute, Flute::Eb | Flute::Bc) {
+                0.01
+            } else {
+                0.0
+            };
         if d < bd {
             bd = d;
             best = r.flute;

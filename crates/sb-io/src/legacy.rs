@@ -132,11 +132,20 @@ fn err(mode: &str, error: impl Into<String>, hint: impl Into<String>) -> Value {
 
 /// Run one plugin request. Never panics; failures come back as `{ok:false, error, hint}`.
 pub fn run_legacy(req: &Value, ctx: &LegacyContext) -> Value {
-    let mode = req.get("mode").and_then(Value::as_str).unwrap_or("pallet").trim().to_ascii_lowercase();
+    let mode = req
+        .get("mode")
+        .and_then(Value::as_str)
+        .unwrap_or("pallet")
+        .trim()
+        .to_ascii_lowercase();
     let lr: LegacyRequest = match serde_json::from_value(req.clone()) {
         Ok(r) => r,
         Err(e) => {
-            return err(&mode, format!("Ongeldig verzoek: {e}"), "Controleer de JSON-velden (maten in mm, gewichten in kg).");
+            return err(
+                &mode,
+                format!("Ongeldig verzoek: {e}"),
+                "Controleer de JSON-velden (maten in mm, gewichten in kg).",
+            );
         }
     };
     let t0 = Instant::now();
@@ -144,7 +153,11 @@ pub fn run_legacy(req: &Value, ctx: &LegacyContext) -> Value {
         "profiles" | "profielen" | "klanten" => profiles(ctx),
         "pallet" | "container" | "optimize" | "optimise" => single(&lr, &mode, ctx, t0),
         "batch" => batch(&lr, ctx, t0),
-        other => err(other, format!("Onbekende mode '{other}'"), "Gebruik pallet, container, optimize, batch of profiles."),
+        other => err(
+            other,
+            format!("Onbekende mode '{other}'"),
+            "Gebruik pallet, container, optimize, batch of profiles.",
+        ),
     }
 }
 
@@ -152,11 +165,20 @@ fn profiles(ctx: &LegacyContext) -> Value {
     let mut out = Map::new();
     out.insert("ok".into(), true.into());
     out.insert("mode".into(), "profiles".into());
-    out.insert("file".into(), ctx.book_path.as_ref().map(|p| p.display().to_string()).into());
+    out.insert(
+        "file".into(),
+        ctx.book_path
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .into(),
+    );
     if let Some(u) = &ctx.book.uitleg {
         out.insert("_uitleg".into(), u.clone().into());
     }
-    out.insert("klanten".into(), serde_json::to_value(&ctx.book.klanten).unwrap_or(Value::Null));
+    out.insert(
+        "klanten".into(),
+        serde_json::to_value(&ctx.book.klanten).unwrap_or(Value::Null),
+    );
     Value::Object(out)
 }
 
@@ -167,15 +189,21 @@ fn profiles(ctx: &LegacyContext) -> Value {
 fn value_to_pallet(v: &Value) -> Option<PalletInput> {
     match v {
         Value::String(s) if !s.trim().is_empty() => Some(PalletInput::Preset(s.trim().to_string())),
-        Value::Object(_) => serde_json::from_value::<PalletDef>(v.clone()).ok().map(PalletInput::Custom),
+        Value::Object(_) => serde_json::from_value::<PalletDef>(v.clone())
+            .ok()
+            .map(PalletInput::Custom),
         _ => None,
     }
 }
 
 fn value_to_container(v: &Value) -> Option<ContainerInput> {
     match v {
-        Value::String(s) if !s.trim().is_empty() => Some(ContainerInput::Preset(s.trim().to_string())),
-        Value::Object(_) => serde_json::from_value::<ContainerDef>(v.clone()).ok().map(ContainerInput::Custom),
+        Value::String(s) if !s.trim().is_empty() => {
+            Some(ContainerInput::Preset(s.trim().to_string()))
+        }
+        Value::Object(_) => serde_json::from_value::<ContainerDef>(v.clone())
+            .ok()
+            .map(ContainerInput::Custom),
         _ => None,
     }
 }
@@ -198,8 +226,15 @@ struct Effective {
     load: String,
 }
 
-fn effective(lr: &LegacyRequest, product: Option<&LegacyProduct>, book: &CustomerBook) -> Effective {
-    let customer = product.and_then(|p| p.customer.clone()).or_else(|| lr.customer.clone()).filter(|c| !c.trim().is_empty());
+fn effective(
+    lr: &LegacyRequest,
+    product: Option<&LegacyProduct>,
+    book: &CustomerBook,
+) -> Effective {
+    let customer = product
+        .and_then(|p| p.customer.clone())
+        .or_else(|| lr.customer.clone())
+        .filter(|c| !c.trim().is_empty());
     let mut notes = Vec::new();
     let prof = match customer.as_deref() {
         Some(c) => match find_profile(book, c) {
@@ -208,7 +243,9 @@ fn effective(lr: &LegacyRequest, product: Option<&LegacyProduct>, book: &Custome
                 Some(p.clone())
             }
             None => {
-                notes.push(format!("Klant '{c}' staat niet in klanten.json; de standaard eisen zijn gebruikt."));
+                notes.push(format!(
+                    "Klant '{c}' staat niet in klanten.json; de standaard eisen zijn gebruikt."
+                ));
                 None
             }
         },
@@ -224,15 +261,39 @@ fn effective(lr: &LegacyRequest, product: Option<&LegacyProduct>, book: &Custome
     Effective {
         customer,
         notes,
-        pallet: lr.pallet.clone().filter(|v| !v.is_null()).or_else(|| prof.pallet.clone().map(Value::String)).unwrap_or_else(|| json!("EUR")),
-        max_height: lr.max_height.or(prof.max_height).filter(|h| *h > 0.0).unwrap_or(1800.0),
+        pallet: lr
+            .pallet
+            .clone()
+            .filter(|v| !v.is_null())
+            .or_else(|| prof.pallet.clone().map(Value::String))
+            .unwrap_or_else(|| json!("EUR")),
+        max_height: lr
+            .max_height
+            .or(prof.max_height)
+            .filter(|h| *h > 0.0)
+            .unwrap_or(1800.0),
         max_weight: lr.max_weight.or(prof.max_weight).filter(|w| *w > 0.0),
         overhang,
-        upright_only: product.and_then(|p| p.upright_only).or(lr.upright_only).or(prof.upright_only),
-        max_layers: lr.max_layers.map(|v| v.round() as u32).or(prof.max_layers).filter(|v| *v > 0),
+        upright_only: product
+            .and_then(|p| p.upright_only)
+            .or(lr.upright_only)
+            .or(prof.upright_only),
+        max_layers: lr
+            .max_layers
+            .map(|v| v.round() as u32)
+            .or(prof.max_layers)
+            .filter(|v| *v > 0),
         max_count: lr.max_count.map(|v| v.round() as u32).filter(|v| *v > 0),
-        priority: lr.priority.clone().filter(|v| !v.is_null()).unwrap_or_else(|| json!("count")),
-        container: lr.container.clone().filter(|v| !v.is_null()).or_else(|| prof.container.clone().map(Value::String)),
+        priority: lr
+            .priority
+            .clone()
+            .filter(|v| !v.is_null())
+            .unwrap_or_else(|| json!("count")),
+        container: lr
+            .container
+            .clone()
+            .filter(|v| !v.is_null())
+            .or_else(|| prof.container.clone().map(Value::String)),
         stackable: lr.pallets_stackable.unwrap_or(false),
         load: lr.load.clone().unwrap_or_else(|| "pallets".into()),
     }
@@ -266,7 +327,12 @@ fn product_spec(p: &LegacyProduct, fallback_name: &str) -> Result<ProductSpec, (
     for (v, n) in dims.iter().zip(names) {
         match v {
             Some(x) if *x > 0.0 && x.is_finite() => {}
-            Some(x) => return Err((format!("product.{n} is {x}; moet groter dan 0 zijn"), "Maten in mm, groter dan 0.".into())),
+            Some(x) => {
+                return Err((
+                    format!("product.{n} is {x}; moet groter dan 0 zijn"),
+                    "Maten in mm, groter dan 0.".into(),
+                ));
+            }
             None => {
                 return Err((
                     format!("product.{n} ontbreekt"),
@@ -286,9 +352,17 @@ fn product_spec(p: &LegacyProduct, fallback_name: &str) -> Result<ProductSpec, (
         orientations = Orientations::UPRIGHT;
     }
     Ok(ProductSpec {
-        name: p.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| fallback_name.to_string()),
+        name: p
+            .name
+            .clone()
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or_else(|| fallback_name.to_string()),
         sku: p.sku.clone(),
-        dims: Dims::new(dims[0].unwrap_or(0.0), dims[1].unwrap_or(0.0), dims[2].unwrap_or(0.0)),
+        dims: Dims::new(
+            dims[0].unwrap_or(0.0),
+            dims[1].unwrap_or(0.0),
+            dims[2].unwrap_or(0.0),
+        ),
         weight: p.weight.filter(|w| *w > 0.0),
         orientations,
         shape: Shape::Box,
@@ -316,13 +390,23 @@ fn suggest_options(lr: &LegacyRequest) -> SuggestOptions {
         tolerance: tol,
         step: o.step.unwrap_or(2.0).max(0.0),
         direction: o.direction.unwrap_or_else(|| "both".into()),
-        max_suggestions: o.suggestions.map(|s| s.round().max(1.0) as usize).unwrap_or(6),
-        min_volume_ratio: if o.keep_volume == Some(true) { Some(0.98) } else { None },
+        max_suggestions: o
+            .suggestions
+            .map(|s| s.round().max(1.0) as usize)
+            .unwrap_or(6),
+        min_volume_ratio: if o.keep_volume == Some(true) {
+            Some(0.98)
+        } else {
+            None
+        },
     }
 }
 
 fn no_suggestions() -> SuggestOptions {
-    SuggestOptions { enabled: false, ..Default::default() }
+    SuggestOptions {
+        enabled: false,
+        ..Default::default()
+    }
 }
 
 // ------------------------------------------------------------------------------------------
@@ -360,7 +444,15 @@ fn fallback_pallet(id: &str) -> Option<PalletDef> {
         "CHEP" => (1200.0, 800.0, 150.0, 25.0, 1500.0),
         _ => return None,
     };
-    Some(PalletDef { id: id.into(), name: id.into(), length: l, width: w, height: h, weight: wt, max_load: Some(ml) })
+    Some(PalletDef {
+        id: id.into(),
+        name: id.into(),
+        length: l,
+        width: w,
+        height: h,
+        weight: wt,
+        max_load: Some(ml),
+    })
 }
 
 fn find_container_def(v: &Value, resolved: Option<&ContainerDef>) -> Option<ContainerDef> {
@@ -371,7 +463,12 @@ fn find_container_def(v: &Value, resolved: Option<&ContainerDef>) -> Option<Cont
         Value::Object(_) => serde_json::from_value(v.clone()).ok(),
         Value::String(s) => {
             let p = sb_core::presets();
-            p.containers.iter().find(|d| d.id.eq_ignore_ascii_case(s.trim()) || d.name.eq_ignore_ascii_case(s.trim())).cloned()
+            p.containers
+                .iter()
+                .find(|d| {
+                    d.id.eq_ignore_ascii_case(s.trim()) || d.name.eq_ignore_ascii_case(s.trim())
+                })
+                .cloned()
         }
         _ => None,
     }
@@ -464,7 +561,10 @@ fn layer_patterns(sol: &PalletSolution) -> String {
     seen.iter()
         .filter_map(|i| {
             let p = sol.patterns.get(*i as usize)?;
-            let flipped = sol.stack.iter().any(|l| l.pattern == *i && (l.flip_x || l.flip_y));
+            let flipped = sol
+                .stack
+                .iter()
+                .any(|l| l.pattern == *i && (l.flip_x || l.flip_y));
             Some(format!(
                 "{}|{}{}|{}",
                 kind_name(p.kind),
@@ -482,7 +582,7 @@ fn per_layer(sol: &PalletSolution) -> u32 {
         .iter()
         .filter_map(|l| sol.patterns.get(l.pattern as usize).map(|p| p.count))
         .max()
-        .unwrap_or_else(|| if sol.layers > 0 { sol.count / sol.layers } else { sol.count })
+        .unwrap_or_else(|| sol.count.checked_div(sol.layers).unwrap_or(sol.count))
 }
 
 fn option_json(sol: &PalletSolution, rank: u32) -> Map<String, Value> {
@@ -499,11 +599,20 @@ fn option_json(sol: &PalletSolution, rank: u32) -> Map<String, Value> {
     m.insert("loadHeightMm".into(), json!(round1(sol.load_dims.height)));
     m.insert("totalWeightKg".into(), json!(round2(sol.total_weight)));
     m.insert("loadWeightKg".into(), json!(round2(sol.load_weight)));
-    m.insert("volumeEfficiencyPct".into(), json!(round1(sol.volume_eff_pct)));
+    m.insert(
+        "volumeEfficiencyPct".into(),
+        json!(round1(sol.volume_eff_pct)),
+    );
     m.insert("airPct".into(), json!(round1(sol.air_pct)));
-    m.insert("fillOfStackPct".into(), json!(round1(sol.fill_of_stack_pct)));
+    m.insert(
+        "fillOfStackPct".into(),
+        json!(round1(sol.fill_of_stack_pct)),
+    );
     m.insert("areaEfficiencyPct".into(), json!(round1(sol.area_eff_pct)));
-    m.insert("stability".into(), json!(round(sol.stability_pct / 100.0, 3)));
+    m.insert(
+        "stability".into(),
+        json!(round(sol.stability_pct / 100.0, 3)),
+    );
     m.insert("score".into(), json!(round(sol.score, 4)));
     // new engine extras
     m.insert("stabilityPct".into(), json!(round1(sol.stability_pct)));
@@ -520,28 +629,47 @@ fn option_json(sol: &PalletSolution, rank: u32) -> Map<String, Value> {
 fn loaded_pallet_dims(sol: &PalletSolution) -> String {
     let l = sol.pallet.length.max(sol.load_dims.length);
     let w = sol.pallet.width.max(sol.load_dims.width);
-    format!("{} x {} x {} mm", nl_auto(l, 0).replace('.', ""), nl_auto(w, 0).replace('.', ""), nl_auto(sol.total_height, 0).replace('.', ""))
+    format!(
+        "{} x {} x {} mm",
+        nl_auto(l, 0).replace('.', ""),
+        nl_auto(w, 0).replace('.', ""),
+        nl_auto(sol.total_height, 0).replace('.', "")
+    )
 }
 
 fn container_id(c: &ContainerSolution, eff: &Effective) -> Value {
     match &eff.container {
         Some(Value::String(s)) => json!(s),
-        _ => json!(if c.container.id.is_empty() { c.container.name.clone() } else { c.container.id.clone() }),
+        _ => json!(if c.container.id.is_empty() {
+            c.container.name.clone()
+        } else {
+            c.container.id.clone()
+        }),
     }
 }
 
-fn container_pallets_json(c: &ContainerSolution, best: &PalletSolution, eff: &Effective) -> Option<Map<String, Value>> {
+fn container_pallets_json(
+    c: &ContainerSolution,
+    best: &PalletSolution,
+    eff: &Effective,
+) -> Option<Map<String, Value>> {
     let v = c.via_pallets.as_ref()?;
     let mut m = Map::new();
     m.insert("container".into(), container_id(c, eff));
     m.insert("load".into(), json!("pallets"));
     m.insert("loadedPalletDims".into(), json!(loaded_pallet_dims(best)));
-    m.insert("loadedPalletWeightKg".into(), json!(round1(best.total_weight)));
+    m.insert(
+        "loadedPalletWeightKg".into(),
+        json!(round1(best.total_weight)),
+    );
     m.insert("palletsStackable".into(), json!(eff.stackable));
     m.insert("palletsPerContainer".into(), json!(v.count));
     m.insert("productsPerContainer".into(), json!(v.units));
     m.insert("totalWeightKg".into(), json!(round1(v.weight)));
-    m.insert("volumeEfficiencyPct".into(), json!(round1(v.volume_eff_pct)));
+    m.insert(
+        "volumeEfficiencyPct".into(),
+        json!(round1(v.volume_eff_pct)),
+    );
     if v.tiers > 1 {
         m.insert("tiers".into(), json!(v.tiers));
     }
@@ -554,15 +682,30 @@ fn loose_json(c: &ContainerSolution, eff: &Effective) -> Option<Map<String, Valu
     m.insert("container".into(), container_id(c, eff));
     m.insert("load".into(), json!("cases"));
     m.insert("casesPerContainer".into(), json!(v.count));
-    m.insert("layers".into(), json!(v.stack.as_ref().map(|s| s.layers).unwrap_or(v.tiers)));
+    m.insert(
+        "layers".into(),
+        json!(v.stack.as_ref().map(|s| s.layers).unwrap_or(v.tiers)),
+    );
     m.insert("totalWeightKg".into(), json!(round1(v.weight)));
-    m.insert("volumeEfficiencyPct".into(), json!(round1(v.volume_eff_pct)));
+    m.insert(
+        "volumeEfficiencyPct".into(),
+        json!(round1(v.volume_eff_pct)),
+    );
     Some(m)
 }
 
 fn engine_error(mode: &str, resp: &SolveResponse) -> Value {
-    let msgs: Vec<String> = resp.messages.iter().filter(|m| m.level == "error").map(|m| m.text.clone()).collect();
-    let error = if msgs.is_empty() { "Geen stapeling gevonden binnen de eisen".to_string() } else { msgs.join("; ") };
+    let msgs: Vec<String> = resp
+        .messages
+        .iter()
+        .filter(|m| m.level == "error")
+        .map(|m| m.text.clone())
+        .collect();
+    let error = if msgs.is_empty() {
+        "Geen stapeling gevonden binnen de eisen".to_string()
+    } else {
+        msgs.join("; ")
+    };
     let mut v = err(
         mode,
         error,
@@ -576,13 +719,19 @@ fn engine_error(mode: &str, resp: &SolveResponse) -> Value {
 // Output folder and visuals
 // ------------------------------------------------------------------------------------------
 
-fn output_dir(lr: &LegacyRequest, name: &str, suffix: Option<&str>, ctx: &LegacyContext) -> PathBuf {
+fn output_dir(
+    lr: &LegacyRequest,
+    name: &str,
+    suffix: Option<&str>,
+    ctx: &LegacyContext,
+) -> PathBuf {
     if ctx.allow_output_dir {
         if let Some(d) = lr.output_dir.as_deref().filter(|d| !d.trim().is_empty()) {
             return PathBuf::from(d);
         }
     }
-    ctx.output_root.join(paths::output_dir_name(chrono::Local::now(), name, suffix))
+    ctx.output_root
+        .join(paths::output_dir_name(chrono::Local::now(), name, suffix))
 }
 
 /// Render jobs: (file, svg) pairs written in parallel.
@@ -591,20 +740,37 @@ struct Jobs(Vec<(PathBuf, String)>);
 
 impl Jobs {
     /// Plate + the four separate views. Returns (overzicht, iso, boven).
-    fn visual(&mut self, dir: &Path, base: &str, v: &Visual, views: bool) -> (PathBuf, PathBuf, PathBuf) {
+    fn visual(
+        &mut self,
+        dir: &Path,
+        base: &str,
+        v: &Visual,
+        views: bool,
+    ) -> (PathBuf, PathBuf, PathBuf) {
         let plate = dir.join(format!("{base}_overzicht.png"));
         self.0.push((plate.clone(), v.plate_svg()));
         if views {
             for view in View::ALL {
-                self.0.push((dir.join(format!("{base}_{}.png", view.suffix())), v.view_svg(view)));
+                self.0.push((
+                    dir.join(format!("{base}_{}.png", view.suffix())),
+                    v.view_svg(view),
+                ));
             }
         }
-        (plate, dir.join(format!("{base}_iso.png")), dir.join(format!("{base}_boven.png")))
+        (
+            plate,
+            dir.join(format!("{base}_iso.png")),
+            dir.join(format!("{base}_boven.png")),
+        )
     }
     fn run(self) -> Vec<String> {
         self.0
             .into_par_iter()
-            .filter_map(|(path, svg)| crate::render::write_png(&svg, &path).err().map(|e| e.to_string()))
+            .filter_map(|(path, svg)| {
+                crate::render::write_png(&svg, &path)
+                    .err()
+                    .map(|e| e.to_string())
+            })
             .collect()
     }
 }
@@ -613,7 +779,13 @@ fn p2s(p: &Path) -> Value {
     Value::String(p.display().to_string())
 }
 
-fn finish(out: &mut Map<String, Value>, dir: Option<&Path>, report: Option<String>, ctx: &LegacyContext, pdf: bool) {
+fn finish(
+    out: &mut Map<String, Value>,
+    dir: Option<&Path>,
+    report: Option<String>,
+    ctx: &LegacyContext,
+    pdf: bool,
+) {
     if let Some(dir) = dir {
         if let Some(html) = report {
             let rp = dir.join("rapport.html");
@@ -634,13 +806,17 @@ fn finish(out: &mut Map<String, Value>, dir: Option<&Path>, report: Option<Strin
             );
         }
         let resp = Value::Object(out.clone());
-        let _ = std::fs::write(dir.join("resultaat.json"), serde_json::to_string_pretty(&resp).unwrap_or_default());
+        let _ = std::fs::write(
+            dir.join("resultaat.json"),
+            serde_json::to_string_pretty(&resp).unwrap_or_default(),
+        );
     }
     let _ = ctx;
 }
 
 fn prepare_dir(dir: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("Kan uitvoermap niet maken ({}): {e}", dir.display()))
+    std::fs::create_dir_all(dir)
+        .map_err(|e| format!("Kan uitvoermap niet maken ({}): {e}", dir.display()))
 }
 
 // ------------------------------------------------------------------------------------------
@@ -667,7 +843,11 @@ fn single(lr: &LegacyRequest, mode: &str, ctx: &LegacyContext, t0: Instant) -> V
     let mut req = base_request(lr, &eff);
     req.product = product;
     req.quantity = lp.quantity.filter(|q| *q > 0.0).map(|q| q.round() as u64);
-    req.suggest = Some(if mode.starts_with("optimi") { suggest_options(lr) } else { no_suggestions() });
+    req.suggest = Some(if mode.starts_with("optimi") {
+        suggest_options(lr)
+    } else {
+        no_suggestions()
+    });
     if mode.starts_with("optimi") {
         req.top = Some(req.top.unwrap_or(5).max(2));
     }
@@ -686,7 +866,12 @@ fn single(lr: &LegacyRequest, mode: &str, ctx: &LegacyContext, t0: Instant) -> V
     }
 }
 
-fn common_head(mode: &str, eff: &Effective, req: &SolveRequest, resp: &SolveResponse) -> Map<String, Value> {
+fn common_head(
+    mode: &str,
+    eff: &Effective,
+    req: &SolveRequest,
+    resp: &SolveResponse,
+) -> Map<String, Value> {
     let mut out = Map::new();
     out.insert("ok".into(), json!(true));
     out.insert("mode".into(), json!(mode));
@@ -696,20 +881,53 @@ fn common_head(mode: &str, eff: &Effective, req: &SolveRequest, resp: &SolveResp
 }
 
 fn messages_json(resp: &SolveResponse) -> Value {
-    serde_json::to_value(resp.messages.iter().filter(|m| m.level != "info").collect::<Vec<_>>()).unwrap_or(Value::Null)
+    serde_json::to_value(
+        resp.messages
+            .iter()
+            .filter(|m| m.level != "info")
+            .collect::<Vec<_>>(),
+    )
+    .unwrap_or(Value::Null)
 }
 
-fn pallet_mode(lr: &LegacyRequest, eff: &Effective, req: &SolveRequest, resp: &SolveResponse, ctx: &LegacyContext, t0: Instant) -> Value {
+fn pallet_mode(
+    lr: &LegacyRequest,
+    eff: &Effective,
+    req: &SolveRequest,
+    resp: &SolveResponse,
+    ctx: &LegacyContext,
+    t0: Instant,
+) -> Value {
     let mut out = common_head("pallet", eff, req, resp);
     out.insert("customerNotes".into(), json!(eff.notes));
-    let tried = resp.extra.get("solutionsTried").cloned().unwrap_or_else(|| json!(resp.pallets.len()));
+    let tried = resp
+        .extra
+        .get("solutionsTried")
+        .cloned()
+        .unwrap_or_else(|| json!(resp.pallets.len()));
     out.insert("solutionsTried".into(), tried);
-    out.insert("maxCountFound".into(), json!(resp.pallets.iter().map(|p| p.count).max().unwrap_or(0)));
-    out.insert("seconds".into(), json!(round1(t0.elapsed().as_secs_f64().max(resp.elapsed_ms / 1000.0))));
-    let mut options: Vec<Map<String, Value>> = resp.pallets.iter().enumerate().map(|(i, p)| option_json(p, i as u32 + 1)).collect();
+    out.insert(
+        "maxCountFound".into(),
+        json!(resp.pallets.iter().map(|p| p.count).max().unwrap_or(0)),
+    );
+    out.insert(
+        "seconds".into(),
+        json!(round1(
+            t0.elapsed().as_secs_f64().max(resp.elapsed_ms / 1000.0)
+        )),
+    );
+    let mut options: Vec<Map<String, Value>> = resp
+        .pallets
+        .iter()
+        .enumerate()
+        .map(|(i, p)| option_json(p, i as u32 + 1))
+        .collect();
     out.insert("palletsNeeded".into(), json!(resp.totals.pallets_needed));
     let best = &resp.pallets[0];
-    let mut container = resp.container.as_ref().and_then(|c| container_pallets_json(c, best, eff));
+    let mut container = resp
+        .container
+        .as_ref()
+        .and_then(|c| container_pallets_json(c, best, eff));
     let images = lr.images.unwrap_or(true);
     let mut visuals = Vec::new();
     let mut dir_used = None;
@@ -722,7 +940,8 @@ fn pallet_mode(lr: &LegacyRequest, eff: &Effective, req: &SolveRequest, resp: &S
                     let mut jobs = Jobs::default();
                     for (i, p) in resp.pallets.iter().enumerate() {
                         let v = Visual::pallet(p, &format!("Optie {}", i + 1));
-                        let (plate, iso, top) = jobs.visual(&dir, &format!("optie{}", i + 1), &v, true);
+                        let (plate, iso, top) =
+                            jobs.visual(&dir, &format!("optie{}", i + 1), &v, true);
                         options[i].insert("image3d".into(), p2s(&iso));
                         options[i].insert("imageLayer".into(), p2s(&top));
                         options[i].insert("imageViews".into(), p2s(&plate));
@@ -748,7 +967,10 @@ fn pallet_mode(lr: &LegacyRequest, eff: &Effective, req: &SolveRequest, resp: &S
             }
         }
     }
-    out.insert("options".into(), Value::Array(options.into_iter().map(Value::Object).collect()));
+    out.insert(
+        "options".into(),
+        Value::Array(options.into_iter().map(Value::Object).collect()),
+    );
     if let Some(c) = container {
         out.insert("container".into(), Value::Object(c));
     }
@@ -759,19 +981,38 @@ fn pallet_mode(lr: &LegacyRequest, eff: &Effective, req: &SolveRequest, resp: &S
         out.insert("outputDir".into(), p2s(d));
     }
     out.insert("visuals".into(), Value::Array(visuals));
-    let report = dir_used.as_ref().map(|_| pallet_report(req, resp, eff, "Palletindeling"));
-    finish(&mut out, dir_used.as_deref(), report, ctx, lr.pdf == Some(true));
+    let report = dir_used
+        .as_ref()
+        .map(|_| pallet_report(req, resp, eff, "Palletindeling"));
+    finish(
+        &mut out,
+        dir_used.as_deref(),
+        report,
+        ctx,
+        lr.pdf == Some(true),
+    );
     Value::Object(out)
 }
 
-fn container_mode(lr: &LegacyRequest, eff: &Effective, req: &SolveRequest, resp: &SolveResponse, ctx: &LegacyContext, t0: Instant) -> Value {
+fn container_mode(
+    lr: &LegacyRequest,
+    eff: &Effective,
+    req: &SolveRequest,
+    resp: &SolveResponse,
+    ctx: &LegacyContext,
+    t0: Instant,
+) -> Value {
     let mut out = common_head("container", eff, req, resp);
     if !eff.notes.is_empty() {
         out.insert("customerNotes".into(), json!(eff.notes));
     }
     let best = &resp.pallets[0];
     let Some(c) = resp.container.as_ref() else {
-        let mut e = err("container", "Geen containerberekening ontvangen", "Controleer de containernaam (20ft, 40ft, 40HC, 45HC, trailer, mega, bakwagen) of geef een object met length/width/height/maxLoad.");
+        let mut e = err(
+            "container",
+            "Geen containerberekening ontvangen",
+            "Controleer de containernaam (20ft, 40ft, 40HC, 45HC, trailer, mega, bakwagen) of geef een object met length/width/height/maxLoad.",
+        );
         e["product"] = product_json(&req.product, req.quantity);
         return e;
     };
@@ -791,7 +1032,9 @@ fn container_mode(lr: &LegacyRequest, eff: &Effective, req: &SolveRequest, resp:
                 if lr.images.unwrap_or(true) {
                     ctx.say("Afbeeldingen maken...");
                     let mut jobs = Jobs::default();
-                    if let (Some(v), Some(vj)) = (Visual::container_pallets(c, Some(best)), via.as_mut()) {
+                    if let (Some(v), Some(vj)) =
+                        (Visual::container_pallets(c, Some(best)), via.as_mut())
+                    {
                         let (plate, iso, _) = jobs.visual(&dir, "container_pallets", &v, true);
                         vj.insert("image".into(), p2s(&iso));
                         vj.insert("imageViews".into(), p2s(&plate));
@@ -819,9 +1062,22 @@ fn container_mode(lr: &LegacyRequest, eff: &Effective, req: &SolveRequest, resp:
             }
         }
     }
-    out.insert("viaPallets".into(), via.map(Value::Object).unwrap_or(Value::Null));
-    out.insert("looseCases".into(), loose.map(Value::Object).unwrap_or(Value::Null));
-    out.insert("primary".into(), json!(if eff.load == "cases" { "cases" } else { "pallets" }));
+    out.insert(
+        "viaPallets".into(),
+        via.map(Value::Object).unwrap_or(Value::Null),
+    );
+    out.insert(
+        "looseCases".into(),
+        loose.map(Value::Object).unwrap_or(Value::Null),
+    );
+    out.insert(
+        "primary".into(),
+        json!(if eff.load == "cases" {
+            "cases"
+        } else {
+            "pallets"
+        }),
+    );
     out.insert("seconds".into(), json!(round1(t0.elapsed().as_secs_f64())));
     if !resp.messages.is_empty() {
         out.insert("messages".into(), messages_json(resp));
@@ -833,8 +1089,16 @@ fn container_mode(lr: &LegacyRequest, eff: &Effective, req: &SolveRequest, resp:
     if let Some(pv) = pallet_views {
         out.insert("palletImageViews".into(), pv);
     }
-    let report = dir_used.as_ref().map(|_| pallet_report(req, resp, eff, "Containerbelading"));
-    finish(&mut out, dir_used.as_deref(), report, ctx, lr.pdf == Some(true));
+    let report = dir_used
+        .as_ref()
+        .map(|_| pallet_report(req, resp, eff, "Containerbelading"));
+    finish(
+        &mut out,
+        dir_used.as_deref(),
+        report,
+        ctx,
+        lr.pdf == Some(true),
+    );
     Value::Object(out)
 }
 
@@ -842,7 +1106,14 @@ fn dim_change_text(d: f64, name: &str) -> Option<String> {
     (d.abs() >= 0.05).then(|| format!("{name} {} mm", nl_signed(d, 1)))
 }
 
-fn optimize_mode(lr: &LegacyRequest, eff: &Effective, req: &SolveRequest, resp: &SolveResponse, ctx: &LegacyContext, t0: Instant) -> Value {
+fn optimize_mode(
+    lr: &LegacyRequest,
+    eff: &Effective,
+    req: &SolveRequest,
+    resp: &SolveResponse,
+    ctx: &LegacyContext,
+    t0: Instant,
+) -> Value {
     let mut out = common_head("optimize", eff, req, resp);
     if !eff.notes.is_empty() {
         out.insert("customerNotes".into(), json!(eff.notes));
@@ -873,15 +1144,25 @@ fn optimize_mode(lr: &LegacyRequest, eff: &Effective, req: &SolveRequest, resp: 
     let mut suggestions = Vec::new();
     let mut best_variant: Option<(&PalletSolution, String)> = None;
     for (s, v) in wanted.iter().zip(variants.iter()) {
-        let d = [s.to.length - s.from.length, s.to.width - s.from.width, s.to.height - s.from.height];
+        let d = [
+            s.to.length - s.from.length,
+            s.to.width - s.from.width,
+            s.to.height - s.from.height,
+        ];
         let vbest = v.pallets.first();
-        let count = vbest.map(|p| p.count as f64).unwrap_or(s.units_per_pallet_after as f64);
+        let count = vbest
+            .map(|p| p.count as f64)
+            .unwrap_or(s.units_per_pallet_after as f64);
         let extra = count - before;
         let gain = extra / before * 100.0;
-        let changes: Vec<String> = [dim_change_text(d[0], "lengte"), dim_change_text(d[1], "breedte"), dim_change_text(d[2], "hoogte")]
-            .into_iter()
-            .flatten()
-            .collect();
+        let changes: Vec<String> = [
+            dim_change_text(d[0], "lengte"),
+            dim_change_text(d[1], "breedte"),
+            dim_change_text(d[2], "hoogte"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         let advice = format!(
             "{} → {} per pallet ({}, {}%)",
             changes.join(", "),
@@ -899,23 +1180,67 @@ fn optimize_mode(lr: &LegacyRequest, eff: &Effective, req: &SolveRequest, resp: 
         m.insert("count".into(), json!(count as u64));
         m.insert(
             "volumeEfficiencyPct".into(),
-            json!(round1(vbest.map(|p| p.volume_eff_pct).unwrap_or(100.0 - s.air_after_pct))),
+            json!(round1(
+                vbest
+                    .map(|p| p.volume_eff_pct)
+                    .unwrap_or(100.0 - s.air_after_pct)
+            )),
         );
-        m.insert("change".into(), json!(round1(d.iter().map(|x| x.abs()).sum())));
-        m.insert("maxChange".into(), json!(round1(d.iter().fold(0.0f64, |a, x| a.max(x.abs())))));
+        m.insert(
+            "change".into(),
+            json!(round1(d.iter().map(|x| x.abs()).sum())),
+        );
+        m.insert(
+            "maxChange".into(),
+            json!(round1(d.iter().fold(0.0f64, |a, x| a.max(x.abs())))),
+        );
         m.insert(
             "volumeChangePct".into(),
-            json!(if vol_from > 0.0 { round1((s.to.volume() / vol_from - 1.0) * 100.0) } else { 0.0 }),
+            json!(if vol_from > 0.0 {
+                round1((s.to.volume() / vol_from - 1.0) * 100.0)
+            } else {
+                0.0
+            }),
         );
         m.insert("extraPerPallet".into(), json!(extra as i64));
         m.insert("gainPct".into(), json!(round1(gain)));
-        m.insert("palletsPer1000Before".into(), json!(round2(1000.0 / before)));
-        m.insert("palletsPer1000After".into(), json!(if count > 0.0 { round2(1000.0 / count) } else { 0.0 }));
+        m.insert(
+            "palletsPer1000Before".into(),
+            json!(round2(1000.0 / before)),
+        );
+        m.insert(
+            "palletsPer1000After".into(),
+            json!(if count > 0.0 {
+                round2(1000.0 / count)
+            } else {
+                0.0
+            }),
+        );
         m.insert("advice".into(), json!(advice));
-        m.insert("tiHi".into(), json!(vbest.map(|p| p.ti_hi.clone()).unwrap_or_else(|| s.detail.clone())));
-        m.insert("bestLayoutCount".into(), json!(vbest.map(|p| p.count).unwrap_or(s.units_per_pallet_after as u32)));
-        m.insert("productsPerContainer".into(), json!(v.totals.units_per_container_pallets));
-        m.insert("palletsPerContainer".into(), json!(v.totals.pallets_per_container));
+        m.insert(
+            "tiHi".into(),
+            json!(
+                vbest
+                    .map(|p| p.ti_hi.clone())
+                    .unwrap_or_else(|| s.detail.clone())
+            ),
+        );
+        m.insert(
+            "bestLayoutCount".into(),
+            json!(
+                vbest
+                    .map(|p| p.count)
+                    .unwrap_or(s.units_per_pallet_after as u32)
+            ),
+        );
+        m.insert(
+            "productsPerContainer".into(),
+            json!(v.totals.units_per_container_pallets),
+        );
+        m.insert(
+            "palletsPerContainer".into(),
+            json!(v.totals.pallets_per_container),
+        );
         m.insert("text".into(), json!(s.text));
         m.insert("metric".into(), json!(s.metric));
         if best_variant.is_none() {
@@ -925,10 +1250,20 @@ fn optimize_mode(lr: &LegacyRequest, eff: &Effective, req: &SolveRequest, resp: 
         }
         suggestions.push(Value::Object(m));
     }
-    let variants_evaluated = resp.extra.get("variantsEvaluated").cloned().unwrap_or_else(|| {
-        let steps = |t: f64| if so.step > 0.0 { (2.0 * t / so.step).floor() + 1.0 } else { 2.0 * t + 1.0 };
-        json!((steps(so.tolerance[0]) * steps(so.tolerance[1]) * steps(so.tolerance[2])) as u64)
-    });
+    let variants_evaluated = resp
+        .extra
+        .get("variantsEvaluated")
+        .cloned()
+        .unwrap_or_else(|| {
+            let steps = |t: f64| {
+                if so.step > 0.0 {
+                    (2.0 * t / so.step).floor() + 1.0
+                } else {
+                    2.0 * t + 1.0
+                }
+            };
+            json!((steps(so.tolerance[0]) * steps(so.tolerance[1]) * steps(so.tolerance[2])) as u64)
+        });
     out.insert(
         "search".into(),
         json!({
@@ -941,9 +1276,20 @@ fn optimize_mode(lr: &LegacyRequest, eff: &Effective, req: &SolveRequest, resp: 
     );
     out.insert("current".into(), Value::Object(option_json(best, 0)));
     out.insert("suggestions".into(), Value::Array(suggestions));
-    let current_container = resp.container.as_ref().and_then(|c| container_pallets_json(c, best, eff));
-    out.insert("currentContainer".into(), current_container.map(Value::Object).unwrap_or(Value::Null));
-    let mut options: Vec<Map<String, Value>> = resp.pallets.iter().enumerate().map(|(i, p)| option_json(p, i as u32 + 1)).collect();
+    let current_container = resp
+        .container
+        .as_ref()
+        .and_then(|c| container_pallets_json(c, best, eff));
+    out.insert(
+        "currentContainer".into(),
+        current_container.map(Value::Object).unwrap_or(Value::Null),
+    );
+    let mut options: Vec<Map<String, Value>> = resp
+        .pallets
+        .iter()
+        .enumerate()
+        .map(|(i, p)| option_json(p, i as u32 + 1))
+        .collect();
     let mut visuals = Vec::new();
     let mut dir_used = None;
     if ctx.write_files {
@@ -975,13 +1321,24 @@ fn optimize_mode(lr: &LegacyRequest, eff: &Effective, req: &SolveRequest, resp: 
             }
         }
     }
-    out.insert("options".into(), Value::Array(options.into_iter().map(Value::Object).collect()));
+    out.insert(
+        "options".into(),
+        Value::Array(options.into_iter().map(Value::Object).collect()),
+    );
     if let Some(d) = &dir_used {
         out.insert("outputDir".into(), p2s(d));
     }
     out.insert("visuals".into(), Value::Array(visuals));
-    let report = dir_used.as_ref().map(|_| pallet_report(req, resp, eff, "Maatoptimalisatie"));
-    finish(&mut out, dir_used.as_deref(), report, ctx, lr.pdf == Some(true));
+    let report = dir_used
+        .as_ref()
+        .map(|_| pallet_report(req, resp, eff, "Maatoptimalisatie"));
+    finish(
+        &mut out,
+        dir_used.as_deref(),
+        report,
+        ctx,
+        lr.pdf == Some(true),
+    );
     Value::Object(out)
 }
 
@@ -994,21 +1351,33 @@ fn pallet_report(req: &SolveRequest, resp: &SolveResponse, eff: &Effective, kind
             nl_auto(d.length, 1),
             nl_auto(d.width, 1),
             nl_auto(d.height, 1),
-            req.product.weight.map(|w| format!(", {} kg", nl_auto(w, 3))).unwrap_or_default(),
+            req.product
+                .weight
+                .map(|w| format!(", {} kg", nl_auto(w, 3)))
+                .unwrap_or_default(),
             match &eff.pallet {
                 Value::String(s) => s.clone(),
                 _ => "maatwerk".into(),
             },
             nl_auto(eff.max_height, 0),
-            eff.customer.as_ref().map(|c| format!(" · klant {c}")).unwrap_or_default()
+            eff.customer
+                .as_ref()
+                .map(|c| format!(" · klant {c}"))
+                .unwrap_or_default()
         ),
     );
     let best = &resp.pallets[0];
     let mut kpis = vec![
         ("Per pallet".to_string(), nl(best.count as f64, 0)),
         ("TiHi".to_string(), best.ti_hi.clone()),
-        ("Hoogte".to_string(), format!("{} mm", nl_auto(best.total_height, 0))),
-        ("Gewicht".to_string(), format!("{} kg", nl_auto(best.total_weight, 1))),
+        (
+            "Hoogte".to_string(),
+            format!("{} mm", nl_auto(best.total_height, 0)),
+        ),
+        (
+            "Gewicht".to_string(),
+            format!("{} kg", nl_auto(best.total_weight, 1)),
+        ),
         ("Lucht".to_string(), format!("{}%", nl(best.air_pct, 1))),
     ];
     if let Some(n) = resp.totals.pallets_needed {
@@ -1025,25 +1394,49 @@ fn pallet_report(req: &SolveRequest, resp: &SolveResponse, eff: &Effective, kind
     r.push(options_table(resp));
     for p in &resp.pallets {
         let v = Visual::pallet(p, &format!("Optie {}", p.rank));
-        r.push(Block::Plate { caption: format!("Optie {}: {} per pallet, {}", p.rank, p.count, p.ti_hi), svg: v.plate_svg() });
+        r.push(Block::Plate {
+            caption: format!("Optie {}: {} per pallet, {}", p.rank, p.count, p.ti_hi),
+            svg: v.plate_svg(),
+        });
     }
     if let Some(c) = &resp.container {
         r.push(Block::Heading("Container".into()));
         if let Some(v) = Visual::container_pallets(c, Some(best)) {
-            r.push(Block::Plate { caption: v.title.clone(), svg: v.plate_svg() });
+            r.push(Block::Plate {
+                caption: v.title.clone(),
+                svg: v.plate_svg(),
+            });
         }
         if let Some(v) = Visual::container_cases(c) {
-            r.push(Block::Plate { caption: v.title.clone(), svg: v.plate_svg() });
+            r.push(Block::Plate {
+                caption: v.title.clone(),
+                svg: v.plate_svg(),
+            });
         }
     }
     if !resp.suggestions.is_empty() {
         r.push(Block::Heading("Kleine maatwijziging, grote winst".into()));
         r.push(Block::Table {
             headers: vec!["Voorstel".into(), "Winst".into(), "Resultaat".into()],
-            rows: resp.suggestions.iter().map(|s| vec![s.text.clone(), format!("{}%", nl(s.gain_pct, 1)), s.detail.clone()]).collect(),
+            rows: resp
+                .suggestions
+                .iter()
+                .map(|s| {
+                    vec![
+                        s.text.clone(),
+                        format!("{}%", nl(s.gain_pct, 1)),
+                        s.detail.clone(),
+                    ]
+                })
+                .collect(),
         });
     }
-    let msgs: Vec<String> = resp.messages.iter().filter(|m| m.level != "info").map(|m| m.text.clone()).collect();
+    let msgs: Vec<String> = resp
+        .messages
+        .iter()
+        .filter(|m| m.level != "info")
+        .map(|m| m.text.clone())
+        .collect();
     if !msgs.is_empty() {
         r.push(Block::Heading("Meldingen".into()));
         r.push(Block::Notes(msgs));
@@ -1065,8 +1458,12 @@ fn sheet_name(v: &Option<Value>) -> Option<String> {
 
 /// Fill what a row/item does not say from its customer profile (request <- profile <- defaults).
 fn apply_profile(req: &mut SolveRequest, book: &CustomerBook) {
-    let Some(c) = req.customer.clone() else { return };
-    let Some((_, p)) = find_profile(book, &c) else { return };
+    let Some(c) = req.customer.clone() else {
+        return;
+    };
+    let Some((_, p)) = find_profile(book, &c) else {
+        return;
+    };
     if req.pallet.is_none() {
         req.pallet = p.pallet.clone().map(PalletInput::Preset);
     }
@@ -1100,7 +1497,11 @@ fn batch(lr: &LegacyRequest, ctx: &LegacyContext, t0: Instant) -> Value {
         template.constraints.overhang = None;
     }
     template.customer = lr.customer.clone();
-    template.suggest = Some(if lr.optimize_each == Some(true) { suggest_options(lr) } else { no_suggestions() });
+    template.suggest = Some(if lr.optimize_each == Some(true) {
+        suggest_options(lr)
+    } else {
+        no_suggestions()
+    });
     template.top = Some(lr.top.map(|t| t.round().max(1.0) as usize).unwrap_or(3));
 
     let mut errors: Vec<Value> = Vec::new();
@@ -1124,7 +1525,11 @@ fn batch(lr: &LegacyRequest, ctx: &LegacyContext, t0: Instant) -> Value {
                     let mut r = template.clone();
                     r.product = p;
                     r.quantity = lp.quantity.filter(|q| *q > 0.0).map(|q| q.round() as u64);
-                    if let Some(c) = lp.customer.clone().or_else(|| it.get("customer").and_then(Value::as_str).map(str::to_string)) {
+                    if let Some(c) = lp.customer.clone().or_else(|| {
+                        it.get("customer")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    }) {
                         r.customer = Some(c);
                     }
                     if lp.upright_only == Some(true) {
@@ -1170,7 +1575,11 @@ fn batch(lr: &LegacyRequest, ctx: &LegacyContext, t0: Instant) -> Value {
             }
         }
     } else {
-        return err("batch", "Geef \"excel\" (pad naar .xlsx/.csv) of \"items\"", "Bijv. {\"mode\":\"batch\",\"excel\":\"C:\\\\pad\\\\artikelen.xlsx\"}");
+        return err(
+            "batch",
+            "Geef \"excel\" (pad naar .xlsx/.csv) of \"items\"",
+            "Bijv. {\"mode\":\"batch\",\"excel\":\"C:\\\\pad\\\\artikelen.xlsx\"}",
+        );
     }
     for r in reqs.iter_mut() {
         apply_profile(r, &ctx.book);
@@ -1183,14 +1592,27 @@ fn batch(lr: &LegacyRequest, ctx: &LegacyContext, t0: Instant) -> Value {
     }
     ctx.say(&format!("{} artikelen berekenen...", reqs.len()));
     let resps = sb_core::solve_many(&reqs, &ctx.book);
-    let result_rows: Vec<ResultRow> =
-        reqs.iter().zip(resps.iter()).zip(rows.iter()).map(|((q, s), r)| ResultRow { row: *r, request: q, response: s }).collect();
+    let result_rows: Vec<ResultRow> = reqs
+        .iter()
+        .zip(resps.iter())
+        .zip(rows.iter())
+        .map(|((q, s), r)| ResultRow {
+            row: *r,
+            request: q,
+            response: s,
+        })
+        .collect();
 
     let dir = if ctx.write_files {
         let name = lr
             .excel
             .as_deref()
-            .and_then(|x| Path::new(x).file_stem().and_then(|s| s.to_str()).map(str::to_string))
+            .and_then(|x| {
+                Path::new(x)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .map(str::to_string)
+            })
             .or_else(|| lr.name.clone())
             .unwrap_or_else(|| "batch".into());
         let d = output_dir(lr, &name, Some("batch"), ctx);
@@ -1244,15 +1666,36 @@ fn batch(lr: &LegacyRequest, ctx: &LegacyContext, t0: Instant) -> Value {
                 m.insert("layers".into(), json!(b.layers));
                 m.insert("totalHeightMm".into(), json!(round1(b.total_height)));
                 m.insert("totalWeightKg".into(), json!(round2(b.total_weight)));
-                m.insert("volumeEfficiencyPct".into(), json!(round1(b.volume_eff_pct)));
+                m.insert(
+                    "volumeEfficiencyPct".into(),
+                    json!(round1(b.volume_eff_pct)),
+                );
                 m.insert("airPct".into(), json!(round1(b.air_pct)));
                 m.insert("palletsNeeded".into(), json!(s.totals.pallets_needed));
-                m.insert("palletsPerContainer".into(), json!(s.totals.pallets_per_container));
-                m.insert("productsPerContainer".into(), json!(s.totals.units_per_container_pallets));
+                m.insert(
+                    "palletsPerContainer".into(),
+                    json!(s.totals.pallets_per_container),
+                );
+                m.insert(
+                    "productsPerContainer".into(),
+                    json!(s.totals.units_per_container_pallets),
+                );
             }
             None => {
-                let e: Vec<String> = s.messages.iter().filter(|m| m.level == "error").map(|m| m.text.clone()).collect();
-                m.insert("error".into(), json!(if e.is_empty() { "geen oplossing".to_string() } else { e.join("; ") }));
+                let e: Vec<String> = s
+                    .messages
+                    .iter()
+                    .filter(|m| m.level == "error")
+                    .map(|m| m.text.clone())
+                    .collect();
+                m.insert(
+                    "error".into(),
+                    json!(if e.is_empty() {
+                        "geen oplossing".to_string()
+                    } else {
+                        e.join("; ")
+                    }),
+                );
             }
         }
         if let Some(sg) = s.suggestions.first() {
@@ -1267,7 +1710,10 @@ fn batch(lr: &LegacyRequest, ctx: &LegacyContext, t0: Instant) -> Value {
         results.push(Value::Object(m));
     }
 
-    let ok_count = resps.iter().filter(|r| r.ok && !r.pallets.is_empty()).count();
+    let ok_count = resps
+        .iter()
+        .filter(|r| r.ok && !r.pallets.is_empty())
+        .count();
     let mut out = Map::new();
     out.insert("ok".into(), json!(true));
     out.insert("mode".into(), json!("batch"));
@@ -1307,8 +1753,14 @@ fn batch(lr: &LegacyRequest, ctx: &LegacyContext, t0: Instant) -> Value {
 }
 
 fn batch_report(rows: &[ResultRow], errors: &[Value]) -> String {
-    let ok = rows.iter().filter(|r| r.response.ok && !r.response.pallets.is_empty()).count();
-    let mut r = Report::new("Batch: palletindeling per artikel", format!("{} artikelen, {} berekend", rows.len(), ok));
+    let ok = rows
+        .iter()
+        .filter(|r| r.response.ok && !r.response.pallets.is_empty())
+        .count();
+    let mut r = Report::new(
+        "Batch: palletindeling per artikel",
+        format!("{} artikelen, {} berekend", rows.len(), ok),
+    );
     let table_rows: Vec<Vec<String>> = rows
         .iter()
         .map(|x| {
@@ -1318,21 +1770,48 @@ fn batch_report(rows: &[ResultRow], errors: &[Value]) -> String {
                 x.row.map(|r| r.to_string()).unwrap_or_default(),
                 x.request.product.sku.clone().unwrap_or_default(),
                 x.request.product.name.clone(),
-                format!("{} x {} x {}", nl_auto(d.length, 1), nl_auto(d.width, 1), nl_auto(d.height, 1)),
-                b.map(|b| nl(b.count as f64, 0)).unwrap_or_else(|| "-".into()),
+                format!(
+                    "{} x {} x {}",
+                    nl_auto(d.length, 1),
+                    nl_auto(d.width, 1),
+                    nl_auto(d.height, 1)
+                ),
+                b.map(|b| nl(b.count as f64, 0))
+                    .unwrap_or_else(|| "-".into()),
                 b.map(|b| b.ti_hi.clone()).unwrap_or_default(),
-                b.map(|b| format!("{} mm", nl_auto(b.total_height, 0))).unwrap_or_default(),
-                b.map(|b| format!("{}%", nl(b.air_pct, 1))).unwrap_or_default(),
-                x.response.totals.pallets_per_container.map(|p| p.to_string()).unwrap_or_default(),
-                x.response.suggestions.first().map(|s| s.text.clone()).unwrap_or_default(),
+                b.map(|b| format!("{} mm", nl_auto(b.total_height, 0)))
+                    .unwrap_or_default(),
+                b.map(|b| format!("{}%", nl(b.air_pct, 1)))
+                    .unwrap_or_default(),
+                x.response
+                    .totals
+                    .pallets_per_container
+                    .map(|p| p.to_string())
+                    .unwrap_or_default(),
+                x.response
+                    .suggestions
+                    .first()
+                    .map(|s| s.text.clone())
+                    .unwrap_or_default(),
             ]
         })
         .collect();
     r.push(Block::Table {
-        headers: ["Rij", "Artikel", "Naam", "Maat (mm)", "Per pallet", "TiHi", "Hoogte", "Lucht", "Pallets/cont.", "Voorstel"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect(),
+        headers: [
+            "Rij",
+            "Artikel",
+            "Naam",
+            "Maat (mm)",
+            "Per pallet",
+            "TiHi",
+            "Hoogte",
+            "Lucht",
+            "Pallets/cont.",
+            "Voorstel",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect(),
         rows: table_rows,
     });
     if !errors.is_empty() {
@@ -1340,14 +1819,26 @@ fn batch_report(rows: &[ResultRow], errors: &[Value]) -> String {
         r.push(Block::Notes(
             errors
                 .iter()
-                .map(|e| format!("Rij {}: {}", e.get("row").map(|v| v.to_string()).unwrap_or_default(), e.get("error").and_then(Value::as_str).unwrap_or("")))
+                .map(|e| {
+                    format!(
+                        "Rij {}: {}",
+                        e.get("row").map(|v| v.to_string()).unwrap_or_default(),
+                        e.get("error").and_then(Value::as_str).unwrap_or("")
+                    )
+                })
                 .collect(),
         ));
     }
     for x in rows.iter().take(60) {
         if let Some(b) = x.response.pallets.first() {
             let v = Visual::pallet(b, &x.request.product.name);
-            r.push(Block::Plate { caption: format!("{}: {} per pallet, {}", x.request.product.name, b.count, b.ti_hi), svg: v.plate_svg() });
+            r.push(Block::Plate {
+                caption: format!(
+                    "{}: {} per pallet, {}",
+                    x.request.product.name, b.count, b.ti_hi
+                ),
+                svg: v.plate_svg(),
+            });
         }
     }
     r.to_html()
@@ -1360,7 +1851,11 @@ fn batch_report(rows: &[ResultRow], errors: &[Value]) -> String {
 /// Map a legacy request to the new request format (no solving, no files).
 pub fn to_solve_request(req: &Value, book: &CustomerBook) -> Result<SolveRequest, String> {
     let lr: LegacyRequest = serde_json::from_value(req.clone()).map_err(|e| e.to_string())?;
-    let mode = lr.mode.clone().unwrap_or_else(|| "pallet".into()).to_ascii_lowercase();
+    let mode = lr
+        .mode
+        .clone()
+        .unwrap_or_else(|| "pallet".into())
+        .to_ascii_lowercase();
     let lp = lr.product.clone().ok_or("product ontbreekt")?;
     let mut eff = effective(&lr, Some(&lp), book);
     if mode == "container" && eff.container.is_none() {
@@ -1369,24 +1864,39 @@ pub fn to_solve_request(req: &Value, book: &CustomerBook) -> Result<SolveRequest
     let mut r = base_request(&lr, &eff);
     r.product = product_spec(&lp, "product").map_err(|e| e.0)?;
     r.quantity = lp.quantity.filter(|q| *q > 0.0).map(|q| q.round() as u64);
-    r.suggest = Some(if mode.starts_with("optimi") { suggest_options(&lr) } else { no_suggestions() });
+    r.suggest = Some(if mode.starts_with("optimi") {
+        suggest_options(&lr)
+    } else {
+        no_suggestions()
+    });
     Ok(r)
 }
 
 /// Build the legacy response for an already solved request (no files written).
 pub fn to_legacy_response(req: &Value, resp: &SolveResponse, book: &CustomerBook) -> Value {
     let lr: LegacyRequest = serde_json::from_value(req.clone()).unwrap_or_default();
-    let mode = lr.mode.clone().unwrap_or_else(|| "pallet".into()).to_ascii_lowercase();
-    let Some(lp) = lr.product.clone() else { return err(&mode, "product ontbreekt", "") };
+    let mode = lr
+        .mode
+        .clone()
+        .unwrap_or_else(|| "pallet".into())
+        .to_ascii_lowercase();
+    let Some(lp) = lr.product.clone() else {
+        return err(&mode, "product ontbreekt", "");
+    };
     let mut eff = effective(&lr, Some(&lp), book);
     if mode == "container" && eff.container.is_none() {
         eff.container = Some(json!("40HC"));
     }
-    let Ok(sreq) = to_solve_request(req, book) else { return err(&mode, "ongeldig verzoek", "") };
+    let Ok(sreq) = to_solve_request(req, book) else {
+        return err(&mode, "ongeldig verzoek", "");
+    };
     if !resp.ok || resp.pallets.is_empty() {
         return engine_error(&mode, resp);
     }
-    let ctx = LegacyContext { write_files: false, ..LegacyContext::new(book.clone()) };
+    let ctx = LegacyContext {
+        write_files: false,
+        ..LegacyContext::new(book.clone())
+    };
     let t0 = Instant::now();
     match mode.as_str() {
         "container" => container_mode(&lr, &eff, &sreq, resp, &ctx, t0),
@@ -1401,12 +1911,16 @@ mod tests {
     use crate::sample;
 
     fn fixture(name: &str) -> Value {
-        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/compat").join(name);
+        let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/compat")
+            .join(name);
         serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
     }
 
     fn keys(v: &Value) -> Vec<String> {
-        v.as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default()
+        v.as_object()
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default()
     }
 
     fn assert_superset(ours: &Value, theirs: &Value, path: &str) {
@@ -1463,9 +1977,15 @@ mod tests {
         assert_superset(&out, &fixture("sbcli_pallet_response.json"), "");
         assert_eq!(out["options"][0]["tiHi"], json!("7 x 5 + 9 x 1"));
         assert_eq!(out["options"][0]["perLayer"], json!(9));
-        assert_eq!(out["options"][0]["layerPatterns"], json!("TwoBlock|ZP|t / Block|YP|f"));
+        assert_eq!(
+            out["options"][0]["layerPatterns"],
+            json!("TwoBlock|ZP|t / Block|YP|f")
+        );
         assert_eq!(out["container"]["palletsPerContainer"], json!(25));
-        assert_eq!(out["container"]["loadedPalletDims"], json!("1200 x 800 x 1579 mm"));
+        assert_eq!(
+            out["container"]["loadedPalletDims"],
+            json!("1200 x 800 x 1579 mm")
+        );
         assert_eq!(out["requirements"]["priority"], json!("count"));
         assert_eq!(out["product"]["orientations"], json!([true, true, true]));
         // first keys keep the plugin order
@@ -1488,7 +2008,11 @@ mod tests {
     fn container_response_shape() {
         let mut req = fixture("sbcli_pallet_request.json");
         req["mode"] = json!("container");
-        let out = to_legacy_response(&req, &sample::sample_response(), &sb_core::default_customer_book());
+        let out = to_legacy_response(
+            &req,
+            &sample::sample_response(),
+            &sb_core::default_customer_book(),
+        );
         for k in ["viaPallets", "looseCases", "primary", "visuals"] {
             assert!(out.get(k).is_some(), "missing {k}: {out}");
         }
@@ -1498,8 +2022,14 @@ mod tests {
 
     #[test]
     fn errors_and_profiles() {
-        let ctx = LegacyContext { write_files: false, ..LegacyContext::new(sb_core::default_customer_book()) };
-        let out = run_legacy(&json!({"mode": "pallet", "product": {"length": 300, "width": 200}}), &ctx);
+        let ctx = LegacyContext {
+            write_files: false,
+            ..LegacyContext::new(sb_core::default_customer_book())
+        };
+        let out = run_legacy(
+            &json!({"mode": "pallet", "product": {"length": 300, "width": 200}}),
+            &ctx,
+        );
         assert_eq!(out["ok"], json!(false));
         assert!(out["error"].as_str().unwrap().contains("height"));
         assert!(out["hint"].is_string());
@@ -1515,21 +2045,37 @@ mod tests {
         let mut book = CustomerBook::default();
         book.klanten.insert(
             "Action".into(),
-            CustomerProfile { pallet: Some("EUR2".into()), max_height: Some(1600.0), notes: vec!["let op".into()], ..Default::default() },
+            CustomerProfile {
+                pallet: Some("EUR2".into()),
+                max_height: Some(1600.0),
+                notes: vec!["let op".into()],
+                ..Default::default()
+            },
         );
         let req = json!({"mode": "pallet", "customer": "action", "product": {"length": 300, "width": 200, "height": 100}});
         let r = to_solve_request(&req, &book).unwrap();
         assert_eq!(r.constraints.max_height, Some(1600.0));
         assert!(matches!(r.pallet, Some(PalletInput::Preset(ref p)) if p == "EUR2"));
         let req = json!({"mode": "pallet", "customer": "action", "maxHeight": 2000, "product": {"length": 300, "width": 200, "height": 100}});
-        assert_eq!(to_solve_request(&req, &book).unwrap().constraints.max_height, Some(2000.0));
+        assert_eq!(
+            to_solve_request(&req, &book)
+                .unwrap()
+                .constraints
+                .max_height,
+            Some(2000.0)
+        );
     }
 
     #[test]
     fn writes_output_folder() {
         let dir = std::env::temp_dir().join(format!("sbrs-legacy-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let mut out = common_head("pallet", &effective(&LegacyRequest::default(), None, &CustomerBook::default()), &sample::sample_request(), &sample::sample_response());
+        let mut out = common_head(
+            "pallet",
+            &effective(&LegacyRequest::default(), None, &CustomerBook::default()),
+            &sample::sample_request(),
+            &sample::sample_response(),
+        );
         std::fs::create_dir_all(&dir).unwrap();
         let resp = sample::sample_response();
         let mut jobs = Jobs::default();
@@ -1538,7 +2084,13 @@ mod tests {
         assert!(jobs.run().is_empty());
         assert!(plate.is_file() && iso.is_file());
         let ctx = LegacyContext::new(CustomerBook::default());
-        finish(&mut out, Some(&dir), Some("<html></html>".into()), &ctx, true);
+        finish(
+            &mut out,
+            Some(&dir),
+            Some("<html></html>".into()),
+            &ctx,
+            true,
+        );
         assert!(dir.join("resultaat.json").is_file());
         assert!(dir.join("rapport.html").is_file());
         assert!(out["pdfNote"].is_string());

@@ -130,6 +130,8 @@ pub(crate) struct Security {
     pub loopback: bool,
     /// Accepted credentials (API keys + local token). Empty = open.
     pub credentials: Vec<String>,
+    /// Extra browser origins (CORS config) that may change data on a loopback server.
+    pub allowed_origins: Vec<String>,
 }
 
 pub(crate) struct Inner {
@@ -158,10 +160,21 @@ impl AppState {
     /// Open the data folder and set up security from the config.
     pub fn new(cfg: &ServerConfig) -> anyhow::Result<AppState> {
         let explicit_dir = cfg.data_dir.is_some();
-        let dir = cfg.data_dir.clone().unwrap_or_else(sb_io::paths::default_data_dir);
-        let store = Store::open(&dir, !explicit_dir || std::env::var_os("SB_IMPORT_PLUGIN_PROFILES").is_some())?;
+        let dir = cfg
+            .data_dir
+            .clone()
+            .unwrap_or_else(sb_io::paths::default_data_dir);
+        let store = Store::open(
+            &dir,
+            !explicit_dir || std::env::var_os("SB_IMPORT_PLUGIN_PROFILES").is_some(),
+        )?;
         let loopback = cfg.bind.ip().is_loopback();
-        let mut credentials: Vec<String> = cfg.api_keys.iter().filter(|k| !k.trim().is_empty()).cloned().collect();
+        let mut credentials: Vec<String> = cfg
+            .api_keys
+            .iter()
+            .filter(|k| !k.trim().is_empty())
+            .cloned()
+            .collect();
         if let Some(t) = cfg.local_token.as_ref().filter(|t| !t.is_empty()) {
             credentials.push(t.clone());
         }
@@ -170,12 +183,23 @@ impl AppState {
         } else {
             (dir.join("sbcli-resultaten"), loopback)
         };
-        // TLS for webhooks: ring provider (pure Rust + asm, builds everywhere).
+        // TLS for webhooks: ring provider (pure Rust + asm, builds everywhere without cmake/nasm).
+        // rustls 0.23.48 deprecated it only for lacking post-quantum key exchange, which plain
+        // webhook POSTs do not need.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         Ok(AppState {
             inner: Arc::new(Inner {
                 store,
-                security: Security { loopback, credentials },
+                security: Security {
+                    loopback,
+                    credentials,
+                    allowed_origins: cfg
+                        .cors_origins
+                        .iter()
+                        .map(|o| o.trim_end_matches('/').to_string())
+                        .collect(),
+                },
                 web_dir: cfg.web_dir.clone(),
                 started: Instant::now(),
                 sbcli_root,
@@ -193,14 +217,26 @@ impl AppState {
     #[cfg(test)]
     pub(crate) fn with_webhook_backoff(self, d: Duration) -> AppState {
         let inner = Arc::try_unwrap(self.inner).unwrap_or_else(|_| panic!("state shared"));
-        AppState { inner: Arc::new(Inner { webhook_backoff: d, ..inner }) }
+        AppState {
+            inner: Arc::new(Inner {
+                webhook_backoff: d,
+                ..inner
+            }),
+        }
     }
 }
 
 fn cors_layer(cfg: &ServerConfig, loopback: bool) -> Option<CorsLayer> {
     let mut origins: Vec<String> = cfg.cors_origins.clone();
     if loopback {
-        origins.extend(["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"].map(String::from));
+        origins.extend(
+            [
+                "tauri://localhost",
+                "http://tauri.localhost",
+                "https://tauri.localhost",
+            ]
+            .map(String::from),
+        );
     }
     if origins.is_empty() {
         return None;
@@ -208,12 +244,23 @@ fn cors_layer(cfg: &ServerConfig, loopback: bool) -> Option<CorsLayer> {
     let allow = if origins.iter().any(|o| o == "*") {
         AllowOrigin::from(Any)
     } else {
-        AllowOrigin::list(origins.iter().filter_map(|o| HeaderValue::from_str(o.trim_end_matches('/')).ok()))
+        AllowOrigin::list(
+            origins
+                .iter()
+                .filter_map(|o| HeaderValue::from_str(o.trim_end_matches('/')).ok()),
+        )
     };
     Some(
         CorsLayer::new()
             .allow_origin(allow)
-            .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE, Method::OPTIONS])
+            .allow_methods([
+                Method::GET,
+                Method::POST,
+                Method::PUT,
+                Method::PATCH,
+                Method::DELETE,
+                Method::OPTIONS,
+            ])
             .allow_headers([
                 axum::http::header::CONTENT_TYPE,
                 axum::http::header::AUTHORIZATION,
@@ -221,7 +268,10 @@ fn cors_layer(cfg: &ServerConfig, loopback: bool) -> Option<CorsLayer> {
                 HeaderName::from_static("x-sb-token"),
                 HeaderName::from_static("idempotency-key"),
             ])
-            .expose_headers([HeaderName::from_static("idempotent-replayed"), axum::http::header::LOCATION])
+            .expose_headers([
+                HeaderName::from_static("idempotent-replayed"),
+                axum::http::header::LOCATION,
+            ])
             .max_age(Duration::from_secs(3600)),
     )
 }
@@ -230,14 +280,20 @@ fn cors_layer(cfg: &ServerConfig, loopback: bool) -> Option<CorsLayer> {
 /// CORS is added by [`start`] (it depends on the config).
 pub fn router(state: AppState) -> Router {
     let api = api::routes()
-        .layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_auth))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_auth,
+        ))
         .layer(DefaultBodyLimit::max(BODY_LIMIT));
     Router::new()
         .merge(api)
         .fallback(web::static_handler)
         .with_state(state)
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
-        .layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, REQUEST_TIMEOUT))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            REQUEST_TIMEOUT,
+        ))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
 }
@@ -248,7 +304,10 @@ pub async fn start(cfg: ServerConfig) -> anyhow::Result<RunningServer> {
 }
 
 /// [`start`] with extra options (e.g. `insecure`).
-pub async fn start_with(mut cfg: ServerConfig, opts: ServeOptions) -> anyhow::Result<RunningServer> {
+pub async fn start_with(
+    mut cfg: ServerConfig,
+    opts: ServeOptions,
+) -> anyhow::Result<RunningServer> {
     let loopback = cfg.bind.ip().is_loopback();
     if cfg.local_token.as_deref() == Some("") {
         cfg.local_token = Some(generate_token());
@@ -265,7 +324,9 @@ pub async fn start_with(mut cfg: ServerConfig, opts: ServeOptions) -> anyhow::Re
     if let Some(cors) = cors_layer(&cfg, loopback) {
         app = app.layer(cors);
     }
-    let listener = tokio::net::TcpListener::bind(cfg.bind).await.map_err(|e| anyhow::anyhow!("cannot listen on {}: {e}", cfg.bind))?;
+    let listener = tokio::net::TcpListener::bind(cfg.bind)
+        .await
+        .map_err(|e| anyhow::anyhow!("cannot listen on {}: {e}", cfg.bind))?;
     let addr = listener.local_addr()?;
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
     let task = tokio::spawn(async move {
@@ -280,7 +341,12 @@ pub async fn start_with(mut cfg: ServerConfig, opts: ServeOptions) -> anyhow::Re
     });
     sb_io::render::warm_up();
     tracing::info!("StackBuilder RS listening on http://{addr}");
-    Ok(RunningServer { addr, token: cfg.local_token.clone().filter(|t| !t.is_empty()), shutdown: Some(tx), task: Some(task) })
+    Ok(RunningServer {
+        addr,
+        token: cfg.local_token.clone().filter(|t| !t.is_empty()),
+        shutdown: Some(tx),
+        task: Some(task),
+    })
 }
 
 /// Run until Ctrl-C.

@@ -41,12 +41,14 @@ export const PRESETS = {
   ],
 };
 
+// Same as the built-in book of sb-core (profiles.rs). We never invent retailer requirements:
+// "Action" stays empty with a TODO until the real requirements are known.
 export const PROFILES = {
-  _uitleg: 'Demo-klantprofielen (browser mock). Echte profielen komen uit klanten.json op de server.',
+  uitleg: 'Vaste eisen per klant. Een waarde null betekent: nog niet ingevuld, dan geldt de standaard (EUR-pallet, max 1800 mm, max belasting pallet, geen overstek).',
   klanten: {
-    Standaard: { pallet: 'EUR', maxHeight: 1800, maxWeight: null, overhang: null, uprightOnly: null, maxLayers: null, container: '40HC', margins: null, notes: ['Standaard Ruby Toys instellingen'] },
-    Action: { pallet: 'EUR', maxHeight: 1650, maxWeight: 750, overhang: [0, 0], uprightOnly: true, maxLayers: null, container: '40HC', margins: null, notes: ['Max. 1650 mm incl. pallet', 'Geen overhang', 'Omdoos rechtop (this side up)', 'Max. 750 kg lading'] },
-    'Retail NL': { pallet: 'EUR', maxHeight: 1500, maxWeight: 600, overhang: [0, 0], uprightOnly: null, maxLayers: 8, container: null, margins: null, notes: ['Winkelpallet max 1500 mm', 'Max 8 lagen'] },
+    Standaard: { pallet: 'EUR', maxHeight: 1800, maxWeight: null, overhang: [0, 0], uprightOnly: null, maxLayers: null, container: null, margins: null, notes: [] },
+    Action: { pallet: null, maxHeight: null, maxWeight: null, overhang: null, uprightOnly: null, maxLayers: null, container: null, margins: null,
+      notes: ['TODO: eisen van Action nog invullen (palletsoort, max hoogte incl. pallet, max gewicht, overstek, deze kant boven).'] },
   },
 };
 

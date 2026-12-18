@@ -44,17 +44,27 @@ pub fn safe_name(s: &str) -> String {
     for c in s.trim().chars() {
         if c.is_alphanumeric() || c == '-' || c == '_' || c == '.' {
             out.push(c);
-        } else if (c.is_whitespace() || c == '/' || c == '\\' || c == '+' || c == ',') && !out.ends_with('_') {
+        } else if (c.is_whitespace() || c == '/' || c == '\\' || c == '+' || c == ',')
+            && !out.ends_with('_')
+        {
             out.push('_');
         }
     }
     let out = out.trim_matches(|c| c == '_' || c == '.').to_string();
     let out: String = out.chars().take(60).collect();
-    if out.is_empty() { "resultaat".to_string() } else { out }
+    if out.is_empty() {
+        "resultaat".to_string()
+    } else {
+        out
+    }
 }
 
 /// `2026-12-17_112615_<name>[_<suffix>]`, like the plugin.
-pub fn output_dir_name(now: chrono::DateTime<chrono::Local>, name: &str, suffix: Option<&str>) -> String {
+pub fn output_dir_name(
+    now: chrono::DateTime<chrono::Local>,
+    name: &str,
+    suffix: Option<&str>,
+) -> String {
     let mut s = format!("{}_{}", now.format("%Y-%m-%d_%H%M%S"), safe_name(name));
     if let Some(sfx) = suffix.filter(|s| !s.is_empty()) {
         s.push('_');
@@ -85,7 +95,10 @@ pub fn strip_nulls(v: &mut Value) {
 pub fn parse_customer_book(text: &str) -> anyhow::Result<CustomerBook> {
     let text = text.trim_start_matches('\u{feff}');
     let mut v: Value = serde_json::from_str(text)?;
-    let uitleg = v.get("_uitleg").and_then(|u| u.as_str()).map(str::to_string);
+    let uitleg = v
+        .get("_uitleg")
+        .and_then(|u| u.as_str())
+        .map(str::to_string);
     if let Some(k) = v.get_mut("klanten") {
         strip_nulls(k);
     }
@@ -115,7 +128,12 @@ pub fn load_customer_book(path: &Path) -> anyhow::Result<CustomerBook> {
 pub fn merge_books(base: CustomerBook, over: CustomerBook) -> CustomerBook {
     let mut out = base;
     for (name, prof) in over.klanten {
-        if let Some(existing) = out.klanten.keys().find(|k| k.eq_ignore_ascii_case(&name)).cloned() {
+        if let Some(existing) = out
+            .klanten
+            .keys()
+            .find(|k| k.eq_ignore_ascii_case(&name))
+            .cloned()
+        {
             out.klanten.remove(&existing);
         }
         out.klanten.insert(name, prof);
@@ -127,8 +145,13 @@ pub fn merge_books(base: CustomerBook, over: CustomerBook) -> CustomerBook {
 }
 
 /// Case-insensitive profile lookup.
-pub fn find_profile<'a>(book: &'a CustomerBook, name: &str) -> Option<(&'a String, &'a CustomerProfile)> {
-    book.klanten.iter().find(|(k, _)| k.eq_ignore_ascii_case(name.trim()))
+pub fn find_profile<'a>(
+    book: &'a CustomerBook,
+    name: &str,
+) -> Option<(&'a String, &'a CustomerProfile)> {
+    book.klanten
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name.trim()))
 }
 
 /// The customer book the CLI / sbcli uses, searched like the plugin did:
@@ -140,7 +163,12 @@ pub fn find_profile<'a>(book: &'a CustomerBook, name: &str) -> Option<(&'a Strin
 /// Returns the book and the file it came from (if any). Files found are merged over the defaults.
 pub fn find_customer_book(data_dir: Option<&Path>) -> (CustomerBook, Option<PathBuf>) {
     let mut candidates = vec![plugin_customer_book_path()];
-    candidates.push(data_dir.map(Path::to_path_buf).unwrap_or_else(default_data_dir).join(CUSTOMER_BOOK_FILE));
+    candidates.push(
+        data_dir
+            .map(Path::to_path_buf)
+            .unwrap_or_else(default_data_dir)
+            .join(CUSTOMER_BOOK_FILE),
+    );
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             candidates.push(dir.join(CUSTOMER_BOOK_FILE));

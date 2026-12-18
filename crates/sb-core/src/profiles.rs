@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use crate::model::*;
 use crate::presets;
-use crate::util::pos;
+use crate::util::{nl_num, pos};
 
 /// Default max height including the pallet (mm).
 pub const DEFAULT_MAX_HEIGHT: f64 = 1800.0;
@@ -22,7 +22,10 @@ pub fn default_book() -> CustomerBook {
             pallet: Some("EUR".into()),
             max_height: Some(DEFAULT_MAX_HEIGHT),
             max_weight: None,
-            overhang: Some(Overhang { length: 0.0, width: 0.0 }),
+            overhang: Some(Overhang {
+                length: 0.0,
+                width: 0.0,
+            }),
             upright_only: None,
             max_layers: None,
             container: None,
@@ -97,11 +100,19 @@ impl Settings {
 }
 
 fn msg(level: &str, code: &str, text: impl Into<String>) -> Message {
-    Message { level: level.into(), code: code.into(), text: text.into() }
+    Message {
+        level: level.into(),
+        code: code.into(),
+        text: text.into(),
+    }
 }
 
 /// Merge defaults <- customer profile <- request. Errors are fatal (bad preset names, bad numbers).
-pub fn resolve(req: &SolveRequest, book: &CustomerBook, messages: &mut Vec<Message>) -> Result<Settings, String> {
+pub fn resolve(
+    req: &SolveRequest,
+    book: &CustomerBook,
+    messages: &mut Vec<Message>,
+) -> Result<Settings, String> {
     let empty = CustomerProfile::default();
     let mut customer = None;
     let profile: &CustomerProfile = match req.customer.as_deref().map(str::trim) {
@@ -109,7 +120,11 @@ pub fn resolve(req: &SolveRequest, book: &CustomerBook, messages: &mut Vec<Messa
             Some((canon, p)) => {
                 customer = Some(canon.to_string());
                 for n in &p.notes {
-                    let level = if n.to_uppercase().contains("TODO") { "warning" } else { "info" };
+                    let level = if n.to_uppercase().contains("TODO") {
+                        "warning"
+                    } else {
+                        "info"
+                    };
                     messages.push(msg(level, "customerNote", format!("{canon}: {n}")));
                 }
                 p
@@ -130,34 +145,52 @@ pub fn resolve(req: &SolveRequest, book: &CustomerBook, messages: &mut Vec<Messa
     let pallet = if let Some(p) = &req.pallet {
         presets::resolve_pallet(p)?
     } else if let Some(name) = profile.pallet.as_deref().filter(|s| !s.trim().is_empty()) {
-        presets::find_pallet(name).ok_or_else(|| format!("Klantprofiel: onbekende pallet '{name}'."))?
+        presets::find_pallet(name)
+            .ok_or_else(|| format!("Klantprofiel: onbekende pallet '{name}'."))?
     } else {
         presets::find_pallet("EUR").ok_or("interne fout: EUR-pallet ontbreekt")?
     };
 
     let container = if let Some(c) = &req.container {
         Some(presets::resolve_container(c)?)
-    } else if let Some(name) = profile.container.as_deref().filter(|s| !s.trim().is_empty()) {
-        Some(presets::find_container(name).ok_or_else(|| format!("Klantprofiel: onbekende container '{name}'."))?)
+    } else if let Some(name) = profile
+        .container
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
+        Some(
+            presets::find_container(name)
+                .ok_or_else(|| format!("Klantprofiel: onbekende container '{name}'."))?,
+        )
     } else {
         None
     };
 
     let c = &req.constraints;
-    let max_height = c.max_height.or(profile.max_height).unwrap_or(DEFAULT_MAX_HEIGHT);
+    let max_height = c
+        .max_height
+        .or(profile.max_height)
+        .unwrap_or(DEFAULT_MAX_HEIGHT);
     if !pos(max_height) || max_height > 30_000.0 {
-        return Err(format!("maxHeight {max_height} mm is ongeldig."));
+        return Err(format!(
+            "De maximale hoogte (maxHeight) {} mm is ongeldig.",
+            nl_num(max_height)
+        ));
     }
     if max_height <= pallet.height {
         return Err(format!(
-            "maxHeight {max_height} mm is lager dan of gelijk aan de pallethoogte ({} mm); maxHeight is inclusief pallet.",
-            pallet.height
+            "De maximale hoogte (maxHeight) {} mm is lager dan of gelijk aan de pallethoogte ({} mm); de maximale hoogte is inclusief pallet.",
+            nl_num(max_height),
+            nl_num(pallet.height)
         ));
     }
     let max_weight = c.max_weight.or(profile.max_weight).or(pallet.max_load);
     if let Some(w) = max_weight {
         if !pos(w) {
-            return Err(format!("maxWeight {w} kg is ongeldig."));
+            return Err(format!(
+                "Het maximale laadgewicht (maxWeight) {} kg is ongeldig.",
+                nl_num(w)
+            ));
         }
     }
     let overhang = c.overhang.or(profile.overhang).unwrap_or_default();
@@ -165,7 +198,7 @@ pub fn resolve(req: &SolveRequest, book: &CustomerBook, messages: &mut Vec<Messa
         || overhang.length.abs() > 1000.0
         || overhang.width.abs() > 1000.0
     {
-        return Err("overhang is ongeldig (max 1000 mm per zijde).".into());
+        return Err("De overstek (overhang) is ongeldig (max 1000 mm per zijde).".into());
     }
     if pallet.length + 2.0 * overhang.length <= 0.0 || pallet.width + 2.0 * overhang.width <= 0.0 {
         return Err("Negatieve overstek is groter dan de pallet.".into());
@@ -173,7 +206,11 @@ pub fn resolve(req: &SolveRequest, book: &CustomerBook, messages: &mut Vec<Messa
     let upright_only = c.upright_only.or(profile.upright_only).unwrap_or(false);
     let max_layers = c.max_layers.or(profile.max_layers).filter(|v| *v > 0);
     let max_count = c.max_count.filter(|v| *v > 0);
-    let margins = req.margins.clone().or_else(|| profile.margins.clone()).unwrap_or_default();
+    let margins = req
+        .margins
+        .clone()
+        .or_else(|| profile.margins.clone())
+        .unwrap_or_default();
     validate_margins(&margins)?;
 
     Ok(Settings {
@@ -206,11 +243,13 @@ fn validate_margins(m: &Margins) -> Result<(), String> {
     ];
     for (name, v) in vals {
         if !v.is_finite() || !(-50.0..=2000.0).contains(&v) {
-            return Err(format!("marge {name} = {v} mm is ongeldig."));
+            return Err(format!("Marge {name} = {} mm is ongeldig.", nl_num(v)));
         }
     }
     if m.height_wall_layers > 20 {
-        return Err("heightWallLayers is ongeldig (max 20).".into());
+        return Err(
+            "Het aantal kartonlagen in de hoogte (heightWallLayers) is ongeldig (max 20).".into(),
+        );
     }
     Ok(())
 }
@@ -223,7 +262,12 @@ mod tests {
     fn action_is_empty_with_todo() {
         let b = default_book();
         let (_, a) = find(&b, "action").unwrap();
-        assert!(a.pallet.is_none() && a.max_height.is_none() && a.max_weight.is_none() && a.overhang.is_none());
+        assert!(
+            a.pallet.is_none()
+                && a.max_height.is_none()
+                && a.max_weight.is_none()
+                && a.overhang.is_none()
+        );
         assert!(a.notes[0].starts_with("TODO"));
     }
 

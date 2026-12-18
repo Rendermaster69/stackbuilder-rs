@@ -20,7 +20,7 @@ const nl = {
   mixedOrient: 'Gedraaide dozen in een laag', stackable: 'Pallets stapelbaar in container', caseGap: 'Ruimte tussen dozen',
   secQty: 'Aantal & kosten', quantity: 'Te verschepen (st.)', freight: 'Vracht per container', perPallet: 'Kosten per pallet', boardPrice: 'Karton €/m²', co2: 'CO₂ per container (kg)',
   secExtra: 'Extra velden (CRM)', addField: '+ veld', key: 'sleutel', value: 'waarde',
-  perPalletKpi: 'Per pallet', perContainerKpi: 'Per container', airKpi: 'Lucht', tihiKpi: 'TiHi', heightKpi: 'Hoogte', weightKpi: 'Gewicht', ppwrKpi: 'PPWR lege ruimte',
+  perPalletKpi: 'Per pallet', perContainerKpi: 'Per container', airKpi: 'Lucht', tihiKpi: 'TiHi', heightKpi: 'Hoogte', weightKpi: 'Gewicht', ppwrKpi: 'PPWR leeg',
   units: 'st.', cases: 'dozen', pallets: 'pallets', layers: 'lagen', loose: 'los', layer: 'Laag',
   calcIn: 'berekend in {ms}', calcBusy: 'rekenen…', calcErr: 'fout',
   options: 'Palletopties', suggestions: 'Slimme voorstellen', alternatives: 'Alternatieven', messages: 'Meldingen',
@@ -81,7 +81,7 @@ const en = {
   mixedOrient: 'Rotated cases within a layer', stackable: 'Pallets stackable in container', caseGap: 'Gap between cases',
   secQty: 'Quantity & costs', quantity: 'To ship (pcs)', freight: 'Freight per container', perPallet: 'Cost per pallet', boardPrice: 'Board €/m²', co2: 'CO₂ per container (kg)',
   secExtra: 'Extra fields (CRM)', addField: '+ field', key: 'key', value: 'value',
-  perPalletKpi: 'Per pallet', perContainerKpi: 'Per container', airKpi: 'Air', tihiKpi: 'TiHi', heightKpi: 'Height', weightKpi: 'Weight', ppwrKpi: 'PPWR empty space',
+  perPalletKpi: 'Per pallet', perContainerKpi: 'Per container', airKpi: 'Air', tihiKpi: 'TiHi', heightKpi: 'Height', weightKpi: 'Weight', ppwrKpi: 'PPWR empty',
   units: 'pcs', cases: 'cases', pallets: 'pallets', layers: 'layers', loose: 'loose', layer: 'Layer',
   calcIn: 'computed in {ms}', calcBusy: 'computing…', calcErr: 'error',
   options: 'Pallet options', suggestions: 'Smart suggestions', alternatives: 'Alternatives', messages: 'Messages',
@@ -123,11 +123,63 @@ const en = {
   board: 'board', perUnit: 'per unit', freightUnit: 'freight/pc', co2Unit: 'CO₂/pc', palletsNeeded: 'pallets needed', containersNeeded: 'containers needed',
 };
 
+// Input card ("Meer opties"), results details, exports, shortcuts.
+Object.assign(nl, {
+  optional: 'optioneel', moreOptions: 'Meer opties', secPack: 'Verpakking', secConstraints: 'Beperkingen', secProductDetails: 'Productdetails',
+  countHint: 'Aantal leeg = automatisch. Ook een reeks (6-24) of lijst (6,12,24) kan.',
+  palletDims: 'Maat (L × B × dekhoogte)', palletTare: 'Eigen gewicht', maxLoad: 'Max. belasting',
+  containerDims: 'Binnenmaat (L × B × H)', maxPayload: 'Max. lading',
+  prioLow: 'Laag', prioCost: 'Kosten', prioGaps: 'Vulling', prioBoard: 'Karton',
+  sgEnabled: 'Voorstellen zoeken', sgTolerance: 'Max. wijziging per maat', sgDirection: 'Richting', sgBoth: 'Beide', sgShrink: 'Kleiner', sgGrow: 'Groter',
+  sgLevel: 'Niveau', sgMax: 'Max. aantal',
+  editMargins: 'Marges aanpassen', resetForm: 'Alles terugzetten', formReset: 'Alle invoer teruggezet',
+  custom: 'Eigen', customSize: 'Eigen maat…', packNone: 'Geen (product = doos)', stackShort: 'gestapeld', off: 'uit', standard: 'standaard',
+  marginsCustom: '{n} aangepast', changedSections: '{n} onderdelen aangepast', clickToEdit: 'Klik om aan te passen',
+  result: 'Resultaat', option: 'Optie',
+  d_cases: 'Per pallet', d_units: 'Stuks per pallet', d_load: 'Laadmaat', d_height: 'Hoogte incl. pallet', d_weight: 'Gewicht incl. pallet', d_loadShort: 'lading',
+  d_fill: 'Vulling', d_area: 'Vloerbezetting', stabilityCap: 'Stabiliteit', d_palletsCont: 'Pallets per container', d_unitsCont: 'Stuks per container',
+  d_unitsLoose: 'Stuks los geladen', palletCostUnit: 'Palletkosten/st.', boardUnit: 'Karton/st.', fillShort: 'vol',
+  ppwrHelp: 'PPWR: lege ruimte in de verzendverpakking mag max. 50% zijn.',
+  bctHelp: 'Box Compression Test: draagkracht van de onderste doos t.o.v. de last erop (incl. veiligheidsfactor).',
+  pngExport: '3D-afbeelding (PNG)', exportLocal: 'In de browser', exportServer: 'Via de server', serverOnly: 'alleen met server',
+  svgExport: 'Stapelschema (SVG)', srvPngExport: 'Stapelschema (PNG)', htmlReport: 'Rapport (HTML)', legacyExport: 'Legacy JSON (sbcli)',
+  serverOnlyLong: 'Deze export draait op de server. Start StackBuilder RS (desktop of "stackbuilder serve") om hem te gebruiken.',
+  exportUnsupported: 'Deze export is (nog) niet beschikbaar op de server.', exportFailed: 'Export mislukt',
+  sc_l: 'laag voor laag', sc_arrows: 'in een maatveld: ±1 (Shift ±10)', sc_help: 'deze lijst', predicted: 'voorspeld',
+});
+Object.assign(en, {
+  optional: 'optional', moreOptions: 'More options', secPack: 'Packaging', secConstraints: 'Constraints', secProductDetails: 'Product details',
+  countHint: 'Empty count = automatic. A range (6-24) or list (6,12,24) works too.',
+  palletDims: 'Size (L × W × deck height)', palletTare: 'Tare weight', maxLoad: 'Max. load',
+  containerDims: 'Inside size (L × W × H)', maxPayload: 'Max. payload',
+  prioLow: 'Low', prioCost: 'Cost', prioGaps: 'Fill', prioBoard: 'Board',
+  sgEnabled: 'Look for suggestions', sgTolerance: 'Max. change per size', sgDirection: 'Direction', sgBoth: 'Both', sgShrink: 'Smaller', sgGrow: 'Larger',
+  sgLevel: 'Level', sgMax: 'Max. count',
+  editMargins: 'Edit margins', resetForm: 'Reset everything', formReset: 'All input reset',
+  custom: 'Custom', customSize: 'Custom size…', packNone: 'None (product = case)', stackShort: 'stacked', off: 'off', standard: 'default',
+  marginsCustom: '{n} changed', changedSections: '{n} sections changed', clickToEdit: 'Click to edit',
+  result: 'Result', option: 'Option',
+  d_cases: 'Per pallet', d_units: 'Units per pallet', d_load: 'Load size', d_height: 'Height incl. pallet', d_weight: 'Weight incl. pallet', d_loadShort: 'load',
+  d_fill: 'Fill', d_area: 'Floor coverage', stabilityCap: 'Stability', d_palletsCont: 'Pallets per container', d_unitsCont: 'Units per container',
+  d_unitsLoose: 'Units floor-loaded', palletCostUnit: 'Pallet cost/pc', boardUnit: 'Board/pc', fillShort: 'full',
+  ppwrHelp: 'PPWR: empty space in the shipping packaging may be at most 50%.',
+  bctHelp: 'Box Compression Test: strength of the bottom case versus the load on it (incl. safety factor).',
+  pngExport: '3D image (PNG)', exportLocal: 'In the browser', exportServer: 'Via the server', serverOnly: 'server only',
+  svgExport: 'Stacking plan (SVG)', srvPngExport: 'Stacking plan (PNG)', htmlReport: 'Report (HTML)', legacyExport: 'Legacy JSON (sbcli)',
+  serverOnlyLong: 'This export runs on the server. Start StackBuilder RS (desktop or "stackbuilder serve") to use it.',
+  exportUnsupported: 'This export is not (yet) available on the server.', exportFailed: 'Export failed',
+  sc_l: 'layer by layer', sc_arrows: 'in a size field: ±1 (Shift ±10)', sc_help: 'this list', predicted: 'predicted',
+});
+
 // Tags from the engine are Dutch; translate the known ones for English.
 const TAGS_EN = {
   'Eén patroon': 'One pattern', 'In verband': 'Interlocked', 'Kolommen': 'Columns', 'Gemengde lagen': 'Mixed layers',
   'Gemengd gedraaid': 'Mixed rotation', 'Op zijkant': 'On its side', 'Gewichtslimiet': 'Weight limit', 'Overhang': 'Overhang',
   'BCT ok': 'BCT ok', 'BCT krap': 'BCT tight', 'Rechtop': 'Upright',
+  // tags of the Rust engine (sb-core pallet.rs)
+  'Kolomstapeling': 'Column stack', 'Gemengde oriëntatie': 'Mixed orientation', 'Gekanteld': 'Tilted', 'Max lagen': 'Max layers',
+  'Max aantal bereikt': 'Max count reached', 'Weinig lucht': 'Little air', 'BCT te laag': 'BCT too low', 'Overstek': 'Overhang',
+  'Maximaal aantal': 'Maximum count',
 };
 
 const DICTS = { nl, en };

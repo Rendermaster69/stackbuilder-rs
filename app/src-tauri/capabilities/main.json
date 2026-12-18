@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Hoofdvenster. De UI komt van de lokale sb-server (http://127.0.0.1:<poort>) en praat alleen via HTTP met die server. Daarom bewust geen Tauri-rechten: geen bestands-, shell-, venster- of netwerkcommando's via IPC.",
+  "windows": ["main"],
+  "permissions": []
+}

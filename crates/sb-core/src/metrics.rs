@@ -48,7 +48,10 @@ pub struct TotalsCtx<'a> {
 
 fn finish(t: &mut Totals, ctx: &TotalsCtx, units: &[Unit], product_vol: f64) {
     t.board_m2_per_unit = board_per_unit(units);
-    let upc = t.units_per_container_pallets.filter(|u| *u > 0).or(t.units_per_container_loose.filter(|u| *u > 0));
+    let upc = t
+        .units_per_container_pallets
+        .filter(|u| *u > 0)
+        .or(t.units_per_container_loose.filter(|u| *u > 0));
     if let Some(q) = ctx.quantity {
         t.pallets_needed = ceil_div(q, t.units_per_pallet);
         if ctx.container.is_some() {
@@ -56,14 +59,25 @@ fn finish(t: &mut Totals, ctx: &TotalsCtx, units: &[Unit], product_vol: f64) {
         }
     }
     t.air_shipped_pct = match (ctx.container, upc) {
-        (Some(c), Some(u)) => r1(100.0 - pct(product_vol * u as f64, c.length * c.width * c.height)),
+        (Some(c), Some(u)) => {
+            r1(100.0 - pct(product_vol * u as f64, c.length * c.width * c.height))
+        }
         _ => r1(100.0 - pct(product_vol * t.units_per_pallet as f64, ctx.pallet_space)),
     };
-    if let (Some(f), Some(u)) = (ctx.costs.container_freight.filter(|f| f.is_finite() && *f >= 0.0), upc) {
+    if let (Some(f), Some(u)) = (
+        ctx.costs
+            .container_freight
+            .filter(|f| f.is_finite() && *f >= 0.0),
+        upc,
+    ) {
         t.freight_per_unit = Some(r3(f / u as f64));
     }
     if let (Some(c), Some(u)) = (ctx.container, upc) {
-        let co2 = ctx.costs.co2_per_container.filter(|v| v.is_finite() && *v >= 0.0).or_else(|| default_co2(c));
+        let co2 = ctx
+            .costs
+            .co2_per_container
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .or_else(|| default_co2(c));
         if let Some(kg) = co2 {
             t.co2_g_per_unit = Some(r2(kg * 1000.0 / u as f64));
         }
@@ -71,7 +85,12 @@ fn finish(t: &mut Totals, ctx: &TotalsCtx, units: &[Unit], product_vol: f64) {
 }
 
 /// Totals for the main result.
-pub fn totals(units: &[Unit], best: &PalletSolution, cont: Option<&ContainerSolution>, ctx: &TotalsCtx) -> Totals {
+pub fn totals(
+    units: &[Unit],
+    best: &PalletSolution,
+    cont: Option<&ContainerSolution>,
+    ctx: &TotalsCtx,
+) -> Totals {
     let ship = &units[units.len() - 1];
     let product_vol = units[0].product_volume;
     let mut t = Totals {

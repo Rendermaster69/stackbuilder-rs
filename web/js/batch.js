@@ -57,11 +57,30 @@ function renderTable(results, reqs, onOpenDesign) {
       el('td.num', { text: o ? fmtNum(o.units) : '–' }),
       el('td.num', { text: res.totals?.unitsPerContainerPallets ? fmtNum(res.totals.unitsPerContainerPallets) : '–' }),
       el('td.num', { text: o ? fmtPct(res.totals.airShippedPct) : '–' }),
-      el('td', null, res.ok ? (reqs?.[i] ? el('button.btn.ghost.small', { text: t('open'), onclick: () => onOpenDesign(reqs[i]) }) : '') : el('span.err', { text: res.messages?.find((m) => m.level === 'error')?.text || 'error' })));
+      el('td', null, res.ok ? openButton(res, i, reqs, onOpenDesign) : el('span.err', { text: res.messages?.find((m) => m.level === 'error')?.text || 'error' })));
     return tr;
   });
   const head = ['colName', 'colDims', 'colCase', 'colPattern', 'colTihi', 'colPallet', 'colContainer', 'colAir', ''].map((k) => el('th', { text: k ? t(k) : '' }));
   $('#batchTable').append(el('table.bt', null, el('thead', null, el('tr', null, head)), el('tbody', null, rows)));
+}
+
+/** The request behind a row: from the mock's request list, or rebuilt from the result chain (server). */
+function requestFor(res, i, reqs) {
+  if (reqs?.[i]) return reqs[i];
+  const chain = res.chain || [];
+  const prod = chain[0];
+  if (!prod?.dims) return null;
+  const req = { product: { name: prod.name || '', length: prod.dims.length, width: prod.dims.width, height: prod.dims.height, weight: prod.weight } };
+  for (const l of chain.slice(1)) {
+    if (l.level === 'blister') req.blister = { enabled: true, units: l.childCount || 1 };
+    else if (l.level === 'inner' || l.level === 'outer') req[l.level] = { enabled: true, count: l.childCount };
+  }
+  return req;
+}
+
+function openButton(res, i, reqs, onOpenDesign) {
+  const req = requestFor(res, i, reqs);
+  return req ? el('button.btn.ghost.small', { text: t('open'), onclick: () => onOpenDesign(req) }) : '';
 }
 
 function toCsv(results) {

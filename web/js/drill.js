@@ -65,7 +65,8 @@ class Stage {
     this.group.visible = mode !== 'hidden';
     const ghost = mode === 'parent';
     for (const s of this.sets) {
-      s.setGhost(ghost, this.kind === 'container' ? 0.05 : 0.08);
+      // faint: many instanced faces overlap, so the effective opacity adds up quickly
+      s.setGhost(ghost, this.kind === 'container' ? 0.03 : 0.045);
       s.update({
         hidden: s === this.set && ghost ? hiddenIndex : -1,
         hiddenLayer: s !== this.set && ghost && this.kind === 'container' ? hiddenIndex : -1,
@@ -73,7 +74,7 @@ class Stage {
       });
     }
     if (!this.ghostDecor) this.ghostDecor = ghostMaterial();
-    this.ghostDecor.opacity = this.kind === 'container' ? 0.035 : 0.06;
+    this.ghostDecor.opacity = this.kind === 'container' ? 0.025 : 0.04;
     this.decor.traverse((o) => {
       if (o.isLineSegments) { o.visible = !ghost; return; }
       if (!o.isMesh) return;

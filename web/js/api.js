@@ -1,18 +1,26 @@
 // API client for the Rust server (same origin), with an automatic fallback to the in-browser mock.
 //
-//   POST /api/v1/solve     SolveRequest -> SolveResponse
-//   GET  /api/v1/presets   -> { pallets, containers, flutes }
-//   GET  /api/v1/profiles  -> CustomerBook
+//   POST /api/v1/solve            SolveRequest -> SolveResponse
+//   GET  /api/v1/presets          -> { pallets, containers, flutes }
+//   GET  /api/v1/profiles         -> CustomerBook
 //   GET/PUT /api/v1/settings
-//   POST /api/v1/batch     multipart (file + optional "defaults" JSON) -> { results, downloadUrl }
+//   POST /api/v1/batch            multipart (file + optional "defaults" JSON) -> { results, downloadUrl }
+//   POST /api/v1/export/{format}?option=N   SolveRequest -> file download
+//        format: xlsx | csv | svg | png | report (HTML) | legacy (sbcli-compatible JSON)
 //
 // A token in the page URL (?token=...) is sent as header "x-sb-token" on every request.
+// URL switches: ?mock=1 forces the browser model, ?api=http://host:port points at another server.
+//
+// Static hosting (e.g. `python -m http.server` inside web/): the page is not served by sb-server, so
+// the API is never probed (no 404 noise in the console) and the mock is used. sb-server marks its
+// static responses with `Referrer-Policy: no-referrer`; that is how we recognise it.
 
 import * as mock from './mock.js';
 
 const params = new URLSearchParams(location.search);
 const token = params.get('token') || '';
 const forceMock = params.get('mock') === '1' || location.protocol === 'file:';
+const forceProbe = params.get('mock') === '0' || params.has('api');
 const BASE = (params.get('api') || '').replace(/\/$/, '') + '/api/v1';
 
 let mode = forceMock ? 'mock' : 'unknown'; // 'server' | 'mock' | 'unknown'
@@ -53,9 +61,21 @@ async function http(path, { method = 'GET', body, timeout = 6000, raw = false } 
 
 const isNetErr = (e) => !e.status || e.status === 404 || e.status === 502 || e.status === 503 || e.name === 'AbortError';
 
+/** Is this page served by sb-server (and not by a plain static file server)? */
+async function servedBySb() {
+  if (forceProbe) return true;
+  try {
+    const r = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store' });
+    return (r.headers.get('referrer-policy') || '').toLowerCase() === 'no-referrer';
+  } catch {
+    return false;
+  }
+}
+
 /** Probe the server once. */
 export async function init() {
   if (mode === 'mock') return mode;
+  if (!(await servedBySb())) { setMode('mock'); return mode; }
   try {
     await http('/presets', { timeout: 1500 });
     setMode('server');
@@ -150,6 +170,30 @@ export async function batch(file, defaults) {
   const reqs = mock.csvToRequests(text, defaults);
   const results = mock.batch(reqs, await profiles());
   return { results, requests: reqs, downloadUrl: null, ms: performance.now() - t0, source: 'mock' };
+}
+
+/** Formats the server can export; all of them need the server (not available in mock mode). */
+export const EXPORT_FORMATS = ['xlsx', 'csv', 'svg', 'png', 'report', 'legacy'];
+const EXT = { xlsx: 'xlsx', csv: 'csv', svg: 'svg', png: 'png', report: 'html', legacy: 'json' };
+
+/**
+ * Server-side export of one solve. Returns { blob, filename }.
+ * Throws { code: 'mock' } in mock mode and { code: 'unsupported' } when the server lacks the route.
+ */
+export async function exportFile(format, req, option = 0) {
+  if (mode !== 'server') throw Object.assign(new Error('mock'), { code: 'mock' });
+  let r;
+  try {
+    r = await http(`/export/${encodeURIComponent(format)}?option=${option | 0}`, { method: 'POST', body: req, timeout: 60000, raw: true });
+  } catch (e) {
+    if (e.status === 404 || e.status === 405) throw Object.assign(new Error('unsupported'), { code: 'unsupported' });
+    throw e;
+  }
+  const blob = await r.blob();
+  const cd = r.headers.get('content-disposition') || '';
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+  const filename = m ? decodeURIComponent(m[1]) : `stackbuilder.${EXT[format] || format}`;
+  return { blob, filename };
 }
 
 export const hasToken = () => !!token;

@@ -19,7 +19,7 @@ serde_json.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 clap = { version = "4", features = ["derive", "env"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 open = "5"
 uuid = { version = "1", features = ["v4"] }

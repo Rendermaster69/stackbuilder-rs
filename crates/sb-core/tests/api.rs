@@ -26,7 +26,9 @@ fn minimal_request_round_trip() {
     let s = serde_json::to_string(&resp).unwrap();
     let r2: SolveResponse = serde_json::from_str(&s).unwrap();
     assert_eq!(r2.pallets[0].count, resp.pallets[0].count);
-    assert!(s.contains("\"tiHi\"") && s.contains("\"volumeEffPct\"") && s.contains("\"elapsedMs\""));
+    assert!(
+        s.contains("\"tiHi\"") && s.contains("\"volumeEffPct\"") && s.contains("\"elapsedMs\"")
+    );
 }
 
 #[test]
@@ -39,7 +41,11 @@ fn short_spellings_and_presets() {
     assert!(r.ok, "{:?}", r.messages);
     assert_eq!(r.resolved.pallet.as_ref().unwrap().width, 1000.0);
     assert_eq!(r.resolved.container.as_ref().unwrap().id, "40HC");
-    assert!(r.pallets.iter().all(|p| p.patterns.iter().all(|x| x.orient.vertical == Axis::Height)));
+    assert!(
+        r.pallets
+            .iter()
+            .all(|p| p.patterns.iter().all(|x| x.orient.vertical == Axis::Height))
+    );
     let p = presets();
     assert!(p.pallets.len() >= 8 && p.containers.len() >= 7 && p.flutes.len() == 8);
 }
@@ -90,7 +96,11 @@ fn bad_input_never_panics() {
         };
         let r = solve(&req, &book());
         if !r.ok {
-            assert!(r.messages.iter().any(|m| m.level == "error"), "{c}: {:?}", r.messages);
+            assert!(
+                r.messages.iter().any(|m| m.level == "error"),
+                "{c}: {:?}",
+                r.messages
+            );
         }
         // serialisable whatever happened
         serde_json::to_string(&r).unwrap();
@@ -99,7 +109,16 @@ fn bad_input_never_panics() {
     for c in &cases[..9] {
         let req: SolveRequest = serde_json::from_str(c).unwrap();
         let r = solve(&req, &book());
-        if c.contains("2000}") || c.contains("1e300") || c.contains("-5") || c.contains("\"length\":0,") || c.contains("weight\":-1") || c.contains("bestaat") || c.contains("ruimteschip") || c.contains("maxHeight") || c.contains("3000") {
+        if c.contains("2000}")
+            || c.contains("1e300")
+            || c.contains("-5")
+            || c.contains("\"length\":0,")
+            || c.contains("weight\":-1")
+            || c.contains("bestaat")
+            || c.contains("ruimteschip")
+            || c.contains("maxHeight")
+            || c.contains("3000")
+        {
             assert!(!r.ok, "{c} should fail");
         }
     }
@@ -111,7 +130,11 @@ fn customer_profiles() {
     let r = solve(&req, &book());
     assert!(r.ok);
     assert_eq!(r.resolved.customer.as_deref(), Some("Action"));
-    assert!(r.messages.iter().any(|m| m.code == "customerNote" && m.text.contains("TODO")));
+    assert!(
+        r.messages
+            .iter()
+            .any(|m| m.code == "customerNote" && m.text.contains("TODO"))
+    );
     // Action has no requirements: defaults apply
     assert_eq!(r.resolved.max_height, 1800.0);
 
@@ -123,7 +146,11 @@ fn customer_profiles() {
     let mut b = book();
     b.klanten.insert(
         "Test".into(),
-        CustomerProfile { pallet: Some("EUR2".into()), max_height: Some(1500.0), ..Default::default() },
+        CustomerProfile {
+            pallet: Some("EUR2".into()),
+            max_height: Some(1500.0),
+            ..Default::default()
+        },
     );
     let req: SolveRequest = serde_json::from_str(r#"{"product":{"length":385,"width":285,"height":230,"weight":6.4},"customer":"test","constraints":{"maxHeight":1600},"suggest":{"enabled":false}}"#).unwrap();
     let r = solve(&req, &b);
@@ -140,7 +167,10 @@ fn deterministic() {
     let mut b = solve(&req, &book());
     a.elapsed_ms = 0.0;
     b.elapsed_ms = 0.0;
-    assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b).unwrap());
+    assert_eq!(
+        serde_json::to_string(&a).unwrap(),
+        serde_json::to_string(&b).unwrap()
+    );
 }
 
 #[test]

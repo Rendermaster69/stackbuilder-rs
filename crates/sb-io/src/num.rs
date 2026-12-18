@@ -50,9 +50,14 @@ pub fn nl(v: f64, decimals: usize) -> String {
 pub fn nl_auto(v: f64, max_decimals: usize) -> String {
     let r = round(v, max_decimals as i32);
     if (r - r.round()).abs() < 1e-9 {
-        nl(r, 0)
+        return nl(r, 0);
+    }
+    let s = nl(r, max_decimals);
+    // only the decimals after the (single) decimal comma are trimmed, never thousands
+    if s.contains(',') {
+        s.trim_end_matches('0').trim_end_matches(',').to_string()
     } else {
-        nl(r, max_decimals)
+        s
     }
 }
 
@@ -127,7 +132,8 @@ pub fn parse_number(s: &str) -> Option<f64> {
 pub fn parse_bool(s: &str) -> Option<bool> {
     let t = s.trim().to_lowercase();
     match t.as_str() {
-        "ja" | "j" | "yes" | "y" | "true" | "waar" | "1" | "x" | "✓" | "✔" | "v" | "wahr" | "oui" => Some(true),
+        "ja" | "j" | "yes" | "y" | "true" | "waar" | "1" | "x" | "✓" | "✔" | "v" | "wahr"
+        | "oui" => Some(true),
         "nee" | "n" | "no" | "false" | "onwaar" | "0" | "-" | "" | "nein" | "non" => Some(false),
         _ => None,
     }
@@ -157,6 +163,9 @@ mod tests {
         assert_eq!(nl(12500.0, 0), "12.500");
         assert_eq!(nl(-6.0, 0), "-6");
         assert_eq!(nl_auto(3.0, 1), "3");
+        assert_eq!(nl_auto(6.4, 3), "6,4");
+        assert_eq!(nl_auto(1234.5, 2), "1.234,5");
+        assert_eq!(nl_auto(1200.0, 2), "1.200");
         assert_eq!(nl_signed(3.6, 1), "+3,6");
         assert_eq!(nl(1234567.891, 2), "1.234.567,89");
     }

@@ -58,6 +58,10 @@ export function printReport(viewer, req, res, optIndex) {
       <tr><td>${esc(t('airKpi'))} / ${esc(t('stability'))}</td><td>${fmtPct(opt.airPct)} / ${fmtPct(opt.stabilityPct, 0)}</td></tr>
       ${opt.bct ? `<tr><td>BCT</td><td>${fmtNum(opt.bct.bctKg, 0)} kgf · ${fmtNum(opt.bct.loadKg, 0)} kg · SF ${fmtNum(opt.bct.safetyFactor, 1)} ${opt.bct.ok ? '✓' : '⚠'}</td></tr>` : ''}
       <tr><td>Tags</td><td>${opt.tags.map((x) => esc(tag(x))).join(', ')}</td></tr>
+      ${tot.palletsNeeded ? `<tr><td>${esc(t('palletsNeeded'))}</td><td>${fmtNum(tot.palletsNeeded)}${tot.containersNeeded ? ` · ${fmtNum(tot.containersNeeded)} ${esc(t('containersNeeded'))}` : ''}</td></tr>` : ''}
+      ${tot.freightPerUnit != null ? `<tr><td>${esc(t('freightUnit'))}</td><td>€ ${fmtNum(tot.freightPerUnit, 3)}</td></tr>` : ''}
+      ${tot.co2GPerUnit != null ? `<tr><td>${esc(t('co2Unit'))}</td><td>${fmtNum(tot.co2GPerUnit, 1)} g</td></tr>` : ''}
+      ${tot.boardM2PerUnit != null ? `<tr><td>${esc(t('boardUnit'))}</td><td>${fmtNum(tot.boardM2PerUnit, 4)} m²</td></tr>` : ''}
     </tbody></table>
     <h2>${esc(t('reportLayers'))}</h2>
     <div class="r-pats">${pats}</div>

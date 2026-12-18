@@ -148,7 +148,9 @@ impl Cell {
     fn to_json(&self) -> serde_json::Value {
         match self {
             Cell::Empty => serde_json::Value::Null,
-            Cell::Number(n) => serde_json::Number::from_f64(*n).map(serde_json::Value::Number).unwrap_or(serde_json::Value::Null),
+            Cell::Number(n) => serde_json::Number::from_f64(*n)
+                .map(serde_json::Value::Number)
+                .unwrap_or(serde_json::Value::Null),
             Cell::Bool(b) => serde_json::Value::Bool(*b),
             Cell::Text(t) => serde_json::Value::String(t.trim().to_string()),
         }
@@ -200,19 +202,74 @@ impl Field {
 
 /// Columns that are recognised but deliberately kept as extra data.
 const KEEP_AS_EXTRA: &[&str] = &[
-    "ean", "gtin", "barcode", "upc", "hs code", "hscode", "taric", "per doos", "per omdoos", "per case", "per carton",
-    "per inner", "inhoud", "pcs per", "units per", "stuks per", "prijs", "price",
+    "ean",
+    "gtin",
+    "barcode",
+    "upc",
+    "hs code",
+    "hscode",
+    "taric",
+    "per doos",
+    "per omdoos",
+    "per case",
+    "per carton",
+    "per inner",
+    "inhoud",
+    "pcs per",
+    "units per",
+    "stuks per",
+    "prijs",
+    "price",
 ];
 
 /// Synonyms per field, checked in this order (specific before generic).
 const SYNONYMS: &[(Field, &[&str])] = &[
-    (Field::MaxHeight, &["max hoogte", "maxhoogte", "max height", "maxheight", "maximale hoogte", "max pallethoogte"]),
-    (Field::MaxWeight, &["max gewicht", "maxgewicht", "max weight", "maxweight", "maximaal gewicht", "max palletgewicht"]),
+    (
+        Field::MaxHeight,
+        &[
+            "max hoogte",
+            "maxhoogte",
+            "max height",
+            "maxheight",
+            "maximale hoogte",
+            "max pallethoogte",
+        ],
+    ),
+    (
+        Field::MaxWeight,
+        &[
+            "max gewicht",
+            "maxgewicht",
+            "max weight",
+            "maxweight",
+            "maximaal gewicht",
+            "max palletgewicht",
+        ],
+    ),
     (
         Field::Upright,
-        &["deze kant boven", "this side up", "upright", "uprightonly", "upright only", "rechtop", "dkb", "kant boven", "thissideup"],
+        &[
+            "deze kant boven",
+            "this side up",
+            "upright",
+            "uprightonly",
+            "upright only",
+            "rechtop",
+            "dkb",
+            "kant boven",
+            "thissideup",
+        ],
     ),
-    (Field::Orientations, &["orientations", "orientatie", "oriëntatie", "orientation", "orientaties"]),
+    (
+        Field::Orientations,
+        &[
+            "orientations",
+            "orientatie",
+            "oriëntatie",
+            "orientation",
+            "orientaties",
+        ],
+    ),
     (
         Field::Sku,
         &[
@@ -243,9 +300,25 @@ const SYNONYMS: &[(Field, &[&str])] = &[
             "ref",
         ],
     ),
-    (Field::Customer, &["klant", "customer", "client", "afnemer", "klantnaam", "debiteur"]),
-    (Field::Pallet, &["pallet", "pallettype", "pallet type", "palletsoort"]),
-    (Field::Container, &["container", "containertype", "container type"]),
+    (
+        Field::Customer,
+        &[
+            "klant",
+            "customer",
+            "client",
+            "afnemer",
+            "klantnaam",
+            "debiteur",
+        ],
+    ),
+    (
+        Field::Pallet,
+        &["pallet", "pallettype", "pallet type", "palletsoort"],
+    ),
+    (
+        Field::Container,
+        &["container", "containertype", "container type"],
+    ),
     (Field::Color, &["kleur", "color", "colour"]),
     (
         Field::Name,
@@ -272,10 +345,36 @@ const SYNONYMS: &[(Field, &[&str])] = &[
     (Field::Width, &["breedte", "width", "b", "w", "breed"]),
     (Field::Height, &["hoogte", "height", "h", "hoog"]),
     (Field::Depth, &["diepte", "depth", "d"]),
-    (Field::Weight, &["gewicht", "weight", "bruto gewicht", "brutogewicht", "gross weight", "massa", "mass", "kg", "gew", "kilo"]),
+    (
+        Field::Weight,
+        &[
+            "gewicht",
+            "weight",
+            "bruto gewicht",
+            "brutogewicht",
+            "gross weight",
+            "massa",
+            "mass",
+            "kg",
+            "gew",
+            "kilo",
+        ],
+    ),
     (
         Field::Quantity,
-        &["aantal", "qty", "quantity", "stuks", "aantal stuks", "pcs", "pieces", "order qty", "orderaantal", "hoeveelheid", "amount"],
+        &[
+            "aantal",
+            "qty",
+            "quantity",
+            "stuks",
+            "aantal stuks",
+            "pcs",
+            "pieces",
+            "order qty",
+            "orderaantal",
+            "hoeveelheid",
+            "amount",
+        ],
     ),
 ];
 
@@ -310,7 +409,16 @@ fn normalise_header(h: &str) -> (String, Option<HeaderUnit>) {
             _ => base.push(c),
         }
     }
-    let cleaned: String = base.chars().map(|c| if c.is_alphanumeric() || c == ' ' { c } else { ' ' }).collect();
+    let cleaned: String = base
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == ' ' {
+                c
+            } else {
+                ' '
+            }
+        })
+        .collect();
     let mut words: Vec<&str> = cleaned.split_whitespace().collect();
     // Trailing unit word: "lengte cm", "gewicht in kg"
     if words.len() >= 2 {
@@ -361,13 +469,22 @@ fn classify(header: &str) -> (Option<Field>, Option<HeaderUnit>) {
             _ => (None, unit),
         };
     }
-    if KEEP_AS_EXTRA.iter().any(|k| syn_matches(&base, k) || base.contains(k)) {
+    if KEEP_AS_EXTRA
+        .iter()
+        .any(|k| syn_matches(&base, k) || base.contains(k))
+    {
         return (None, unit);
     }
     for (field, syns) in SYNONYMS {
         // "Dozen/pallet" or "Pallets/container" are results, not a pallet or container choice.
         let exact_only = matches!(field, Field::Pallet | Field::Container);
-        if syns.iter().any(|s| if exact_only { base == *s } else { syn_matches(&base, s) }) {
+        if syns.iter().any(|s| {
+            if exact_only {
+                base == *s
+            } else {
+                syn_matches(&base, s)
+            }
+        }) {
             return (Some(*field), unit);
         }
     }
@@ -396,15 +513,20 @@ fn map_header(cells: &[Cell], row: usize, custom: &BTreeMap<String, String>) -> 
     let mut cols: BTreeMap<Field, (usize, Option<HeaderUnit>)> = BTreeMap::new();
     let mut names = BTreeMap::new();
     let mut extra = Vec::new();
-    let custom: Vec<(Field, String)> =
-        custom.iter().filter_map(|(k, v)| field_from_key(k).map(|f| (f, normalise_header(v).0))).collect();
+    let custom: Vec<(Field, String)> = custom
+        .iter()
+        .filter_map(|(k, v)| field_from_key(k).map(|f| (f, normalise_header(v).0)))
+        .collect();
     for (ci, cell) in cells.iter().enumerate() {
         let h = cell.text();
         if h.is_empty() {
             continue;
         }
         let (base, hunit) = normalise_header(&h);
-        let forced = custom.iter().find(|(_, hv)| *hv == base && !base.is_empty()).map(|(f, _)| *f);
+        let forced = custom
+            .iter()
+            .find(|(_, hv)| *hv == base && !base.is_empty())
+            .map(|(f, _)| *f);
         let (field, unit) = match forced {
             Some(f) => (Some(f), hunit),
             None => classify(&h),
@@ -433,18 +555,29 @@ fn map_header(cells: &[Cell], row: usize, custom: &BTreeMap<String, String>) -> 
         }
     }
     extra.sort();
-    HeaderMap { row, cols, extra, names }
+    HeaderMap {
+        row,
+        cols,
+        extra,
+        names,
+    }
 }
 
 fn header_score(h: &HeaderMap) -> usize {
-    let dims = [Field::Length, Field::Width, Field::Height].iter().filter(|f| h.cols.contains_key(f)).count();
+    let dims = [Field::Length, Field::Width, Field::Height]
+        .iter()
+        .filter(|f| h.cols.contains_key(f))
+        .count();
     if dims < 2 {
         return 0;
     }
     dims * 10 + h.cols.len()
 }
 
-fn find_header(rows: &[(usize, Vec<Cell>)], custom: &BTreeMap<String, String>) -> Option<HeaderMap> {
+fn find_header(
+    rows: &[(usize, Vec<Cell>)],
+    custom: &BTreeMap<String, String>,
+) -> Option<HeaderMap> {
     let mut best: Option<HeaderMap> = None;
     for (rn, cells) in rows.iter().take(40) {
         let h = map_header(cells, *rn, custom);
@@ -468,13 +601,25 @@ struct RawRow {
 const DIM_FIELDS: [Field; 3] = [Field::Length, Field::Width, Field::Height];
 
 /// Turn a table (1-based row number + cells) into requests.
-pub fn import_table(rows: &[(usize, Vec<Cell>)], opts: &ImportOptions) -> Result<ImportResult, String> {
+pub fn import_table(
+    rows: &[(usize, Vec<Cell>)],
+    opts: &ImportOptions,
+) -> Result<ImportResult, String> {
     let header = find_header(rows, &opts.columns)
         .ok_or_else(|| "Geen kopregel gevonden met lengte/breedte/hoogte (gebruik 'columns' voor afwijkende koppen)".to_string())?;
-    let mut res = ImportResult { header_row: header.row, columns: header.names.clone(), ..Default::default() };
+    let mut res = ImportResult {
+        header_row: header.row,
+        columns: header.names.clone(),
+        ..Default::default()
+    };
     res.extra_columns = header.extra.iter().map(|(_, n)| n.clone()).collect();
     let col = |f: Field| header.cols.get(&f).copied();
-    let cell_of = |cells: &[Cell], f: Field| col(f).and_then(|(ci, _)| cells.get(ci)).cloned().unwrap_or(Cell::Empty);
+    let cell_of = |cells: &[Cell], f: Field| {
+        col(f)
+            .and_then(|(ci, _)| cells.get(ci))
+            .cloned()
+            .unwrap_or(Cell::Empty)
+    };
 
     // Collect raw rows first: units are decided over the whole list.
     let mut raws = Vec::new();
@@ -488,26 +633,47 @@ pub fn import_table(rows: &[(usize, Vec<Cell>)], opts: &ImportOptions) -> Result
             cell_of(cells, Field::Height).number(),
         ];
         if dims.iter().all(Option::is_none) {
-            let label = format!("{} {}", cell_of(cells, Field::Name).text(), cell_of(cells, Field::Sku).text()).to_lowercase();
+            let label = format!(
+                "{} {}",
+                cell_of(cells, Field::Name).text(),
+                cell_of(cells, Field::Sku).text()
+            )
+            .to_lowercase();
             if label.contains("totaal") || label.contains("total") || label.trim().is_empty() {
                 continue; // totals / note rows
             }
         }
-        raws.push(RawRow { row: *rn, cells: cells.clone(), dims });
+        raws.push(RawRow {
+            row: *rn,
+            cells: cells.clone(),
+            dims,
+        });
     }
 
     // Unit decision for dimension columns without a unit in the header.
     let has_len_unit = |f: Field| matches!(col(f), Some((_, Some(HeaderUnit::Len(_)))));
-    let header_has_cm = DIM_FIELDS.iter().any(|f| matches!(col(*f), Some((_, Some(HeaderUnit::Len(u)))) if u == 10.0));
+    let header_has_cm = DIM_FIELDS
+        .iter()
+        .any(|f| matches!(col(*f), Some((_, Some(HeaderUnit::Len(u)))) if u == 10.0));
     let unitless: Vec<f64> = raws
         .iter()
-        .flat_map(|r| DIM_FIELDS.iter().enumerate().filter(|(_, f)| !has_len_unit(**f)).filter_map(|(i, _)| r.dims[i]).collect::<Vec<_>>())
+        .flat_map(|r| {
+            DIM_FIELDS
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| !has_len_unit(**f))
+                .filter_map(|(i, _)| r.dims[i])
+                .collect::<Vec<_>>()
+        })
         .collect();
     let auto_unit = if opts.units != Units::Auto {
         opts.units
     } else if header_has_cm {
         Units::Cm
-    } else if !unitless.is_empty() && unitless.iter().all(|v| *v <= 3.0) && unitless.iter().any(|v| v.fract() != 0.0) {
+    } else if !unitless.is_empty()
+        && unitless.iter().all(|v| *v <= 3.0)
+        && unitless.iter().any(|v| v.fract() != 0.0)
+    {
         Units::M
     } else if !unitless.is_empty() && unitless.iter().all(|v| *v < 100.0) {
         Units::Cm
@@ -516,13 +682,20 @@ pub fn import_table(rows: &[(usize, Vec<Cell>)], opts: &ImportOptions) -> Result
     };
     res.units = auto_unit;
     if opts.units == Units::Auto && auto_unit != Units::Mm {
-        res.warnings.push(format!("Maten gelezen als {} (automatisch herkend)", auto_unit.as_str()));
+        res.warnings.push(format!(
+            "Maten gelezen als {} (automatisch herkend)",
+            auto_unit.as_str()
+        ));
     }
     let dim_factor = |f: Field| match col(f) {
         Some((_, Some(HeaderUnit::Len(u)))) => u,
         _ => auto_unit.factor(),
     };
-    let factors = [dim_factor(Field::Length), dim_factor(Field::Width), dim_factor(Field::Height)];
+    let factors = [
+        dim_factor(Field::Length),
+        dim_factor(Field::Width),
+        dim_factor(Field::Height),
+    ];
 
     // Weight unit
     let mut weight_factor = match col(Field::Weight) {
@@ -530,10 +703,14 @@ pub fn import_table(rows: &[(usize, Vec<Cell>)], opts: &ImportOptions) -> Result
         _ => 1.0,
     };
     if let Some((ci, None)) = col(Field::Weight) {
-        let ws: Vec<f64> = raws.iter().filter_map(|r| r.cells.get(ci).and_then(Cell::number)).collect();
+        let ws: Vec<f64> = raws
+            .iter()
+            .filter_map(|r| r.cells.get(ci).and_then(Cell::number))
+            .collect();
         if !ws.is_empty() && ws.iter().all(|w| *w >= 100.0) {
             weight_factor = 0.001;
-            res.warnings.push("Gewichten gelezen als gram (alle waarden >= 100)".into());
+            res.warnings
+                .push("Gewichten gelezen als gram (alle waarden >= 100)".into());
         }
     }
 
@@ -560,7 +737,10 @@ pub fn import_table(rows: &[(usize, Vec<Cell>)], opts: &ImportOptions) -> Result
             }
         }
         if let Some(e) = err {
-            res.errors.push(RowError { row: r.row, message: e });
+            res.errors.push(RowError {
+                row: r.row,
+                message: e,
+            });
             continue;
         }
         let mut req = opts.template.clone();
@@ -573,7 +753,10 @@ pub fn import_table(rows: &[(usize, Vec<Cell>)], opts: &ImportOptions) -> Result
             name,
             sku,
             dims: Dims::new(dims[0], dims[1], dims[2]),
-            weight: get(Field::Weight).number().filter(|w| *w > 0.0).map(|w| w * weight_factor),
+            weight: get(Field::Weight)
+                .number()
+                .filter(|w| *w > 0.0)
+                .map(|w| w * weight_factor),
             orientations: opts.template.product.orientations,
             shape: opts.template.product.shape,
             color: opts.template.product.color.clone(),
@@ -594,7 +777,10 @@ pub fn import_table(rows: &[(usize, Vec<Cell>)], opts: &ImportOptions) -> Result
         if !o.is_empty() {
             match serde_json::from_value::<Orientations>(serde_json::Value::String(o.clone())) {
                 Ok(v) => product.orientations = v,
-                Err(_) => res.warnings.push(format!("Rij {}: orientatie '{o}' onbekend, genegeerd", r.row)),
+                Err(_) => res.warnings.push(format!(
+                    "Rij {}: orientatie '{o}' onbekend, genegeerd",
+                    r.row
+                )),
             }
         }
         let p = get(Field::Pallet).text();
@@ -621,7 +807,14 @@ pub fn import_table(rows: &[(usize, Vec<Cell>)], opts: &ImportOptions) -> Result
         if color.starts_with('#') {
             product.color = Some(color);
         } else if !color.is_empty() {
-            product.extra.insert(header.names.get("color").cloned().unwrap_or_else(|| "kleur".into()), color.into());
+            product.extra.insert(
+                header
+                    .names
+                    .get("color")
+                    .cloned()
+                    .unwrap_or_else(|| "kleur".into()),
+                color.into(),
+            );
         }
         for (ci, h) in &header.extra {
             if let Some(cell) = r.cells.get(*ci) {
@@ -640,12 +833,19 @@ pub fn import_table(rows: &[(usize, Vec<Cell>)], opts: &ImportOptions) -> Result
 /// Import a file from disk (.xlsx, .xlsm, .xlsb, .xls, .ods, .csv, .txt, .tsv).
 pub fn import_path(path: &Path, opts: &ImportOptions) -> anyhow::Result<ImportResult> {
     let bytes = std::fs::read(path).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("bestand");
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("bestand");
     import_bytes(&bytes, name, opts)
 }
 
 /// Import from memory. Spreadsheets are recognised by their content (zip / OLE2), everything else is CSV.
-pub fn import_bytes(bytes: &[u8], filename: &str, opts: &ImportOptions) -> anyhow::Result<ImportResult> {
+pub fn import_bytes(
+    bytes: &[u8],
+    filename: &str,
+    opts: &ImportOptions,
+) -> anyhow::Result<ImportResult> {
     let _ = filename;
     if looks_like_spreadsheet(bytes) {
         return read_spreadsheet(bytes, opts);
@@ -688,16 +888,28 @@ fn read_spreadsheet(bytes: &[u8], opts: &ImportOptions) -> anyhow::Result<Import
     if names.is_empty() {
         anyhow::bail!("Het bestand bevat geen werkbladen");
     }
-    let order: Vec<String> = match opts.sheet.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let order: Vec<String> = match opts
+        .sheet
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(s) => {
             let found = names
                 .iter()
                 .find(|n| n.eq_ignore_ascii_case(s))
                 .cloned()
-                .or_else(|| s.parse::<usize>().ok().and_then(|i| names.get(i.saturating_sub(1)).cloned()));
+                .or_else(|| {
+                    s.parse::<usize>()
+                        .ok()
+                        .and_then(|i| names.get(i.saturating_sub(1)).cloned())
+                });
             match found {
                 Some(n) => vec![n],
-                None => anyhow::bail!("Werkblad '{s}' niet gevonden (beschikbaar: {})", names.join(", ")),
+                None => anyhow::bail!(
+                    "Werkblad '{s}' niet gevonden (beschikbaar: {})",
+                    names.join(", ")
+                ),
             }
         }
         None => names.clone(),
@@ -711,7 +923,10 @@ fn read_spreadsheet(bytes: &[u8], opts: &ImportOptions) -> anyhow::Result<Import
                 continue;
             }
         };
-        let (start_row, start_col) = range.start().map(|(r, c)| (r as usize, c as usize)).unwrap_or((0, 0));
+        let (start_row, start_col) = range
+            .start()
+            .map(|(r, c)| (r as usize, c as usize))
+            .unwrap_or((0, 0));
         let rows: Vec<(usize, Vec<Cell>)> = range
             .rows()
             .enumerate()
@@ -743,7 +958,13 @@ pub fn decode_text(bytes: &[u8]) -> String {
         let le = bytes[0] == 0xFF;
         let units: Vec<u16> = bytes[2..]
             .chunks_exact(2)
-            .map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) })
+            .map(|c| {
+                if le {
+                    u16::from_le_bytes([c[0], c[1]])
+                } else {
+                    u16::from_be_bytes([c[0], c[1]])
+                }
+            })
             .collect();
         return String::from_utf16_lossy(&units);
     }
@@ -755,10 +976,15 @@ pub fn decode_text(bytes: &[u8]) -> String {
 
 fn cp1252(b: u8) -> char {
     const HIGH: [char; 32] = [
-        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–',
-        '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž',
+        '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}',
+        'ž', 'Ÿ',
     ];
-    if (0x80..0xA0).contains(&b) { HIGH[(b - 0x80) as usize] } else { b as char }
+    if (0x80..0xA0).contains(&b) {
+        HIGH[(b - 0x80) as usize]
+    } else {
+        b as char
+    }
 }
 
 /// Pick the delimiter from the first non-empty line: `;` (Dutch Excel), tab or `,`.
@@ -781,7 +1007,11 @@ pub fn detect_delimiter(text: &str) -> u8 {
     if max == 0 {
         return b';';
     }
-    counts.iter().find(|(_, n)| *n == max).map(|(d, _)| *d).unwrap_or(b';')
+    counts
+        .iter()
+        .find(|(_, n)| *n == max)
+        .map(|(d, _)| *d)
+        .unwrap_or(b';')
 }
 
 fn read_csv(bytes: &[u8]) -> anyhow::Result<Vec<(usize, Vec<Cell>)>> {
@@ -801,7 +1031,11 @@ fn read_csv(bytes: &[u8]) -> anyhow::Result<Vec<(usize, Vec<Cell>)>> {
             .iter()
             .map(|f| {
                 let t = f.trim();
-                if t.is_empty() { Cell::Empty } else { Cell::Text(t.to_string()) }
+                if t.is_empty() {
+                    Cell::Empty
+                } else {
+                    Cell::Text(t.to_string())
+                }
             })
             .collect();
         rows.push((line, cells));
@@ -825,7 +1059,10 @@ mod tests {
         assert_eq!(classify("Artikelnummer").0, Some(Field::Sku));
         assert_eq!(classify("Omschrijving").0, Some(Field::Name));
         assert_eq!(classify("Artikel omschrijving").0, Some(Field::Name));
-        assert_eq!(classify("Lengte (cm)"), (Some(Field::Length), Some(HeaderUnit::Len(10.0))));
+        assert_eq!(
+            classify("Lengte (cm)"),
+            (Some(Field::Length), Some(HeaderUnit::Len(10.0)))
+        );
         assert_eq!(classify("L").0, Some(Field::Length));
         assert_eq!(classify("B").0, Some(Field::Width));
         assert_eq!(classify("H (mm)").0, Some(Field::Height));
@@ -860,9 +1097,40 @@ mod tests {
                     t("Leverancier"),
                 ],
             ),
-            (3, vec![t("RT-1001"), t("Knuffel"), n(385.0), n(285.0), n(230.0), t("6,4"), n(1200.0), t("Action"), t("ja"), t("Ruby")]),
-            (4, vec![t("RT-1002"), t("Puzzel"), n(310.0), n(230.0), n(240.0), n(7.1), Cell::Empty, Cell::Empty, t("nee"), Cell::Empty]),
-            (5, vec![t("RT-1003"), t("Kapot"), Cell::Empty, n(230.0), n(240.0)]),
+            (
+                3,
+                vec![
+                    t("RT-1001"),
+                    t("Knuffel"),
+                    n(385.0),
+                    n(285.0),
+                    n(230.0),
+                    t("6,4"),
+                    n(1200.0),
+                    t("Action"),
+                    t("ja"),
+                    t("Ruby"),
+                ],
+            ),
+            (
+                4,
+                vec![
+                    t("RT-1002"),
+                    t("Puzzel"),
+                    n(310.0),
+                    n(230.0),
+                    n(240.0),
+                    n(7.1),
+                    Cell::Empty,
+                    Cell::Empty,
+                    t("nee"),
+                    Cell::Empty,
+                ],
+            ),
+            (
+                5,
+                vec![t("RT-1003"), t("Kapot"), Cell::Empty, n(230.0), n(240.0)],
+            ),
             (6, vec![Cell::Empty, t("Totaal")]),
         ];
         let r = import_table(&rows, &ImportOptions::default()).unwrap();
@@ -881,7 +1149,10 @@ mod tests {
         assert_eq!(a.customer.as_deref(), Some("Action"));
         assert_eq!(a.constraints.upright_only, Some(true));
         assert_eq!(a.product.orientations, Orientations::UPRIGHT);
-        assert_eq!(a.product.extra.get("Leverancier"), Some(&serde_json::json!("Ruby")));
+        assert_eq!(
+            a.product.extra.get("Leverancier"),
+            Some(&serde_json::json!("Ruby"))
+        );
         assert_eq!(r.requests[1].constraints.upright_only, None);
     }
 
@@ -896,7 +1167,16 @@ mod tests {
         assert_eq!(r.requests[0].product.dims, Dims::new(385.0, 285.0, 230.0));
         assert_eq!(r.requests[0].product.weight, Some(6.4));
         let rows = vec![
-            (1, vec![t("naam"), t("Lengte (cm)"), t("Breedte (cm)"), t("Hoogte (cm)"), t("Gewicht (g)")]),
+            (
+                1,
+                vec![
+                    t("naam"),
+                    t("Lengte (cm)"),
+                    t("Breedte (cm)"),
+                    t("Hoogte (cm)"),
+                    t("Gewicht (g)"),
+                ],
+            ),
             (2, vec![t("a"), n(120.0), n(80.0), n(10.0), n(500.0)]),
         ];
         let r = import_table(&rows, &ImportOptions::default()).unwrap();
@@ -907,7 +1187,10 @@ mod tests {
     #[test]
     fn custom_columns() {
         let rows = vec![
-            (1, vec![t("Code"), t("L doos"), t("B doos"), t("H doos"), t("Massa")]),
+            (
+                1,
+                vec![t("Code"), t("L doos"), t("B doos"), t("H doos"), t("Massa")],
+            ),
             (2, vec![t("X1"), n(400.0), n(300.0), n(200.0), n(5.0)]),
         ];
         let mut opts = ImportOptions::default();
@@ -928,7 +1211,8 @@ mod tests {
         assert_eq!(r.requests.len(), 1);
         assert_eq!(r.requests[0].product.name, "Doos één");
         assert_eq!(r.requests[0].product.weight, Some(6.4));
-        let csv = "sku,name,length,width,height,weight\nA1,Box,385,285,230,6.4\nA2,Box2,300,200,100,2\n";
+        let csv =
+            "sku,name,length,width,height,weight\nA1,Box,385,285,230,6.4\nA2,Box2,300,200,100,2\n";
         let r = import_bytes(csv.as_bytes(), "list.csv", &ImportOptions::default()).unwrap();
         assert_eq!(r.requests.len(), 2);
         assert_eq!(r.requests[1].product.dims, Dims::new(300.0, 200.0, 100.0));
@@ -945,7 +1229,18 @@ mod tests {
         let mut wb = rust_xlsxwriter::Workbook::new();
         let ws = wb.add_worksheet();
         ws.set_name("Artikelen").unwrap();
-        for (c, h) in ["Artikelnr", "Naam", "Lengte (mm)", "Breedte (mm)", "Hoogte (mm)", "Gewicht (kg)", "Kleur"].iter().enumerate() {
+        for (c, h) in [
+            "Artikelnr",
+            "Naam",
+            "Lengte (mm)",
+            "Breedte (mm)",
+            "Hoogte (mm)",
+            "Gewicht (kg)",
+            "Kleur",
+        ]
+        .iter()
+        .enumerate()
+        {
             ws.write_string(0, c as u16, *h).unwrap();
         }
         ws.write_string(1, 0, "RT-1").unwrap();

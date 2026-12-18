@@ -5,8 +5,8 @@ use crate::metrics::{self, TotalsCtx};
 use crate::model::*;
 use crate::pallet::{self, Cache};
 use crate::profiles;
-use crate::util::{pos, r1, r3};
-use crate::{container, suggest, ENGINE};
+use crate::util::{nl_num, pos, r1, r3};
+use crate::{ENGINE, container, suggest};
 
 /// Biggest accepted size for any packaging level (mm).
 pub const MAX_SIDE: f64 = 20_000.0;
@@ -14,15 +14,23 @@ pub const MAX_SIDE: f64 = 20_000.0;
 pub const MAX_KG: f64 = 50_000.0;
 
 fn msg(level: &str, code: &str, text: impl Into<String>) -> Message {
-    Message { level: level.into(), code: code.into(), text: text.into() }
+    Message {
+        level: level.into(),
+        code: code.into(),
+        text: text.into(),
+    }
 }
 
 fn check_dims(what: &str, d: &Dims) -> Result<(), String> {
     if !d.is_valid() {
-        return Err(format!("{what}: lengte, breedte en hoogte moeten getallen > 0 zijn (mm)."));
+        return Err(format!(
+            "{what}: lengte, breedte en hoogte moeten getallen > 0 zijn (mm)."
+        ));
     }
     if d.length > MAX_SIDE || d.width > MAX_SIDE || d.height > MAX_SIDE {
-        return Err(format!("{what}: maten groter dan {MAX_SIDE} mm worden niet ondersteund."));
+        return Err(format!(
+            "{what}: maten groter dan {MAX_SIDE} mm worden niet ondersteund."
+        ));
     }
     Ok(())
 }
@@ -30,7 +38,7 @@ fn check_dims(what: &str, d: &Dims) -> Result<(), String> {
 fn check_weight(what: &str, w: Option<f64>) -> Result<(), String> {
     if let Some(w) = w {
         if !w.is_finite() || !(0.0..=MAX_KG).contains(&w) {
-            return Err(format!("{what}: gewicht {w} kg is ongeldig."));
+            return Err(format!("{what}: gewicht {} kg is ongeldig.", nl_num(w)));
         }
     }
     Ok(())
@@ -52,7 +60,7 @@ pub fn validate(req: &SolveRequest) -> Result<(), String> {
             return Err("Blister: aantal producten per blister moet 1..10000 zijn.".into());
         }
         if !(b.header_height.is_finite() && (0.0..=2000.0).contains(&b.header_height)) {
-            return Err("Blister: headerHeight is ongeldig.".into());
+            return Err("Blister: de hoogte van de ophangkop (headerHeight) is ongeldig.".into());
         }
     }
     for (name, c) in [("Binnendoos", &req.inner), ("Omdoos", &req.outer)] {
@@ -63,9 +71,18 @@ pub fn validate(req: &SolveRequest) -> Result<(), String> {
             check_weight(name, c.tare)?;
             match &c.count {
                 CountSpec::Fixed(0) => return Err(format!("{name}: aantal moet minstens 1 zijn.")),
-                CountSpec::Range { min, max } if *max < *min || *max == 0 => return Err(format!("{name}: ongeldig bereik {min}..{max}.")),
-                CountSpec::Auto(s) if !matches!(s.trim().to_ascii_lowercase().as_str(), "auto" | "" | "automatisch") => {
-                    return Err(format!("{name}: aantal '{s}' wordt niet herkend; gebruik een getal, een lijst, {{min,max}} of \"auto\"."));
+                CountSpec::Range { min, max } if *max < *min || *max == 0 => {
+                    return Err(format!("{name}: ongeldig bereik {min}..{max}."));
+                }
+                CountSpec::Auto(s)
+                    if !matches!(
+                        s.trim().to_ascii_lowercase().as_str(),
+                        "auto" | "" | "automatisch"
+                    ) =>
+                {
+                    return Err(format!(
+                        "{name}: aantal '{s}' wordt niet herkend; gebruik een getal, een lijst, {{min,max}} of \"auto\"."
+                    ));
                 }
                 _ => {}
             }
@@ -76,18 +93,20 @@ pub fn validate(req: &SolveRequest) -> Result<(), String> {
             }
             if let Some(o) = c.orientations {
                 if !o.any() {
-                    return Err(format!("{name}: minstens één oriëntatie moet toegestaan zijn."));
+                    return Err(format!(
+                        "{name}: minstens één oriëntatie moet toegestaan zijn."
+                    ));
                 }
             }
         }
     }
     let c = &req.constraints;
     if !(c.case_gap.is_finite() && (0.0..=500.0).contains(&c.case_gap)) {
-        return Err("caseGap is ongeldig (0..500 mm).".into());
+        return Err("De ruimte tussen de dozen (caseGap) is ongeldig (0..500 mm).".into());
     }
     if let Some(q) = req.quantity {
         if q > 1_000_000_000_000 {
-            return Err("quantity is onrealistisch groot.".into());
+            return Err("Het aantal stuks (quantity) is onrealistisch groot.".into());
         }
     }
     Ok(())
@@ -105,27 +124,54 @@ fn why_no_fit(ship: &pallet::CaseInput, p: &pallet::Params) -> String {
         if !ship.orientations.allows(v) {
             continue;
         }
-        let pd = Orient { vertical: v, swapped: false }.placed(d);
+        let pd = Orient {
+            vertical: v,
+            swapped: false,
+        }
+        .placed(d);
         if pd.height <= hload + 1e-6 {
             any_height = true;
-            if (pd.length <= len + 1e-6 && pd.width <= wid + 1e-6) || (pd.width <= len + 1e-6 && pd.length <= wid + 1e-6) {
+            if (pd.length <= len + 1e-6 && pd.width <= wid + 1e-6)
+                || (pd.width <= len + 1e-6 && pd.length <= wid + 1e-6)
+            {
                 any_floor = true;
             }
         }
     }
     if !any_height {
-        format!("De doos ({} x {} x {} mm) is te hoog: er is maar {} mm laadhoogte (maxHeight {} mm incl. pallet).", d.length, d.width, d.height, hload, p.max_height)
+        format!(
+            "De doos ({} x {} x {} mm) is te hoog: er is maar {} mm laadhoogte (max. hoogte {} mm incl. pallet).",
+            nl_num(d.length),
+            nl_num(d.width),
+            nl_num(d.height),
+            nl_num(hload),
+            nl_num(p.max_height)
+        )
     } else if !any_floor {
-        format!("De doos ({} x {} mm) past niet op de pallet ({} x {} mm incl. overstek).", d.length, d.width, len, wid)
+        format!(
+            "De doos ({} x {} mm) past niet op de pallet ({} x {} mm incl. overstek).",
+            nl_num(d.length),
+            nl_num(d.width),
+            nl_num(len),
+            nl_num(wid)
+        )
     } else if let Some(mw) = p.max_weight.filter(|mw| ship.weight > *mw) {
-        format!("Eén doos ({} kg) is zwaarder dan het maximale laadgewicht ({mw} kg).", ship.weight)
+        format!(
+            "Eén doos ({} kg) is zwaarder dan het maximale laadgewicht ({} kg).",
+            nl_num(ship.weight),
+            nl_num(mw)
+        )
     } else {
         "Te veel (te kleine) eenheden voor één laag; voeg een omdoos toe.".into()
     }
 }
 
 /// The full pipeline. Errors are returned as Dutch text (code `invalidInput` / `noFit`).
-pub fn run(req: &SolveRequest, book: &CustomerBook, resp: &mut SolveResponse) -> Result<(), (String, String)> {
+pub fn run(
+    req: &SolveRequest,
+    book: &CustomerBook,
+    resp: &mut SolveResponse,
+) -> Result<(), (String, String)> {
     let bad = |e: String| ("invalidInput".to_string(), e);
     validate(req).map_err(bad)?;
     let settings = profiles::resolve(req, book, &mut resp.messages).map_err(bad)?;
@@ -154,7 +200,11 @@ pub fn run(req: &SolveRequest, book: &CustomerBook, resp: &mut SolveResponse) ->
         upright_only: settings.upright_only,
         cache: &cache,
     };
-    let designer = Designer { req, settings: &settings, ev: &ev };
+    let designer = Designer {
+        req,
+        settings: &settings,
+        ev: &ev,
+    };
     let chain_res = designer.run().map_err(|e| ("noFit".to_string(), e))?;
     resp.messages.extend(chain_res.messages.iter().cloned());
     let best = chain_res.best;
@@ -167,7 +217,15 @@ pub fn run(req: &SolveRequest, book: &CustomerBook, resp: &mut SolveResponse) ->
     }
     if cfg!(debug_assertions) {
         for s in &pallets {
-            debug_assert!(pallet::verify(s, settings.max_height, settings.max_weight, settings.overhang).is_ok());
+            debug_assert!(
+                pallet::verify(
+                    s,
+                    settings.max_height,
+                    settings.max_weight,
+                    settings.overhang
+                )
+                .is_ok()
+            );
         }
     }
     if let Some(b) = pallets[0].bct.as_ref().filter(|b| !b.ok) {
@@ -176,7 +234,9 @@ pub fn run(req: &SolveRequest, book: &CustomerBook, resp: &mut SolveResponse) ->
             "bctLow",
             format!(
                 "Stapelsterkte: de onderste doos draagt {} kg, de geschatte BCT is {} kg (veiligheidsfactor {}). Kies een zwaardere golf (bv. BC) of minder hoog stapelen.",
-                b.load_kg, b.bct_kg, b.safety_factor
+                nl_num(b.load_kg),
+                nl_num(b.bct_kg),
+                nl_num(b.safety_factor)
             ),
         ));
     }
@@ -190,17 +250,53 @@ pub fn run(req: &SolveRequest, book: &CustomerBook, resp: &mut SolveResponse) ->
 
     let mut container_sol = None;
     if let Some(c) = &settings.container {
-        let via = container::via_pallets(&pallets[0], ship.product_volume, c, &settings.margins, req.constraints.pallets_stackable, &cache, &mut resp.messages);
-        let loose = container::loose(&ship, settings.upright_only, &params, c, &settings.margins, &cache);
+        let via = container::via_pallets(
+            &pallets[0],
+            ship.product_volume,
+            c,
+            &settings.margins,
+            req.constraints.pallets_stackable,
+            &cache,
+            &mut resp.messages,
+        );
+        let loose = container::loose(
+            &ship,
+            settings.upright_only,
+            &params,
+            c,
+            &settings.margins,
+            &cache,
+        );
         if via.is_none() && loose.is_none() {
-            resp.messages.push(msg("warning", "containerNoFit", format!("Er past niets in de {}.", c.name)));
+            resp.messages.push(msg(
+                "warning",
+                "containerNoFit",
+                format!("Er past niets in de {}.", c.name),
+            ));
         }
-        container_sol = Some(ContainerSolution { container: c.clone(), via_pallets: via, loose });
+        resp.messages.extend(
+            [via.as_ref(), loose.as_ref()]
+                .into_iter()
+                .flatten()
+                .filter_map(|l| container::tight_message(l, c, &settings.margins)),
+        );
+        container_sol = Some(ContainerSolution {
+            container: c.clone(),
+            via_pallets: via,
+            loose,
+        });
     }
 
     let hload = settings.max_height - settings.pallet.height;
-    let space = (settings.pallet.length + 2.0 * settings.overhang.length) * (settings.pallet.width + 2.0 * settings.overhang.width) * hload;
-    let tctx = TotalsCtx { costs: &req.costs, quantity: req.quantity, container: settings.container.as_ref(), pallet_space: space };
+    let space = (settings.pallet.length + 2.0 * settings.overhang.length)
+        * (settings.pallet.width + 2.0 * settings.overhang.width)
+        * hload;
+    let tctx = TotalsCtx {
+        costs: &req.costs,
+        quantity: req.quantity,
+        container: settings.container.as_ref(),
+        pallet_space: space,
+    };
     resp.totals = metrics::totals(&best.units, &pallets[0], container_sol.as_ref(), &tctx);
     if resp.totals.co2_g_per_unit.is_some() && req.costs.co2_per_container.is_none() {
         if let Some(c) = &settings.container {
@@ -208,7 +304,7 @@ pub fn run(req: &SolveRequest, book: &CustomerBook, resp: &mut SolveResponse) ->
                 resp.messages.push(msg(
                     "info",
                     "co2Estimate",
-                    format!("CO2 per stuk is een schatting: {} kg CO2e per containerreis Azië → Rotterdam (40HC = {} kg). Geef costs.co2PerContainer op voor een eigen waarde.", r1(kg), metrics::CO2_40HC_KG),
+                    format!("CO2 per stuk is een schatting: {} kg CO2e per containerreis Azië → Rotterdam (40HC = {} kg). Geef costs.co2PerContainer op voor een eigen waarde.", nl_num(r1(kg)), nl_num(metrics::CO2_40HC_KG)),
                 ));
             }
         }
@@ -223,7 +319,11 @@ pub fn run(req: &SolveRequest, book: &CustomerBook, resp: &mut SolveResponse) ->
             Some(ChainAlternative {
                 chain: a.units.iter().map(|u| u.info.clone()).collect(),
                 totals: metrics::totals_from_eval(a, e, &tctx),
-                score: if best_metric > 0.0 { r3(e.metric / best_metric) } else { 0.0 },
+                score: if best_metric > 0.0 {
+                    r3(e.metric / best_metric)
+                } else {
+                    0.0
+                },
                 summary: chain::summary(a),
             })
         })
@@ -233,7 +333,10 @@ pub fn run(req: &SolveRequest, book: &CustomerBook, resp: &mut SolveResponse) ->
     if opts.enabled {
         let view = suggest::BaseView {
             pallet: &pallets[0],
-            units_container: container_sol.as_ref().and_then(|c| c.via_pallets.as_ref()).map(|v| v.units),
+            units_container: container_sol
+                .as_ref()
+                .and_then(|c| c.via_pallets.as_ref())
+                .map(|v| v.units),
         };
         let (sug, m) = suggest::run(req, &settings, &ev, &best, &opts, &view);
         resp.suggestions = sug;

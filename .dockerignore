@@ -1,0 +1,13 @@
+# Keep the build context small: only sources, the web UI and data are needed.
+.git
+.github
+**/target
+target
+node_modules
+*.log
+.DS_Store
+.env
+.env.*
+data/*.local.json
+app/src-tauri/gen
+# The desktop crate is a workspace member, so its manifest and sources must stay; it is not built.

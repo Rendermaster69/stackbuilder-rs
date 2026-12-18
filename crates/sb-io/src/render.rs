@@ -47,7 +47,11 @@ fn load_fonts() -> usvg::fontdb::Database {
     if db.is_empty() {
         db.load_system_fonts();
     }
-    let family = db.faces().next().and_then(|f| f.families.first()).map(|(n, _)| n.clone());
+    let family = db
+        .faces()
+        .next()
+        .and_then(|f| f.families.first())
+        .map(|(n, _)| n.clone());
     if let Some(family) = family {
         db.set_sans_serif_family(family);
     }
@@ -55,13 +59,17 @@ fn load_fonts() -> usvg::fontdb::Database {
 }
 
 fn fonts() -> Arc<usvg::FontdbResolver> {
-    FONTS.get_or_init(|| Arc::new(usvg::FontdbResolver::new(load_fonts))).clone()
+    FONTS
+        .get_or_init(|| Arc::new(usvg::FontdbResolver::new(load_fonts)))
+        .clone()
 }
 
 /// Start loading fonts in the background (call at program start to hide the first-use cost).
 pub fn warm_up() {
     std::thread::spawn(|| {
-        let _ = svg_to_png(r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><text x="0" y="3" font-size="3">a</text></svg>"#);
+        let _ = svg_to_png(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><text x="0" y="3" font-size="3">a</text></svg>"#,
+        );
     });
 }
 
@@ -73,14 +81,29 @@ pub fn svg_to_png(svg: &str) -> anyhow::Result<Vec<u8>> {
 /// Render at `scale` (e.g. 2.0 for high-DPI).
 pub fn svg_to_png_scaled(svg: &str, scale: f32) -> anyhow::Result<Vec<u8>> {
     let fonts = fonts();
-    let opt = usvg::Options { font_family: "Arial".into(), ..usvg::Options::default() };
-    let resolvers = usvg::Resolvers { font: fonts.as_ref(), ..usvg::Resolvers::default() };
-    let tree = usvg::Tree::from_str(svg, &opt, &resolvers).map_err(|e| anyhow::anyhow!("SVG: {e}"))?;
-    let size = tree.size().to_int_size().scale_by(scale).ok_or_else(|| anyhow::anyhow!("invalid scale"))?;
-    let mut pixmap =
-        tiny_skia::Pixmap::new(size.width(), size.height()).ok_or_else(|| anyhow::anyhow!("image too large or empty"))?;
+    let opt = usvg::Options {
+        font_family: "Arial".into(),
+        ..usvg::Options::default()
+    };
+    let resolvers = usvg::Resolvers {
+        font: fonts.as_ref(),
+        ..usvg::Resolvers::default()
+    };
+    let tree =
+        usvg::Tree::from_str(svg, &opt, &resolvers).map_err(|e| anyhow::anyhow!("SVG: {e}"))?;
+    let size = tree
+        .size()
+        .to_int_size()
+        .scale_by(scale)
+        .ok_or_else(|| anyhow::anyhow!("invalid scale"))?;
+    let mut pixmap = tiny_skia::Pixmap::new(size.width(), size.height())
+        .ok_or_else(|| anyhow::anyhow!("image too large or empty"))?;
     pixmap.fill(tiny_skia::Color::WHITE);
-    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
     encode_png(pixmap.width(), pixmap.height(), pixmap.data())
 }
 

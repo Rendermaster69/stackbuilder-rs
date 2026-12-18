@@ -1,8 +1,24 @@
 [package]
 name = "stackbuilder-desktop"
+description = "StackBuilder RS desktop app: Tauri 2 window around a local sb-server (loopback + random token)"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# Tauri 2 needs a newer compiler than the engine crates.
+rust-version = "1.92"
 publish.workspace = true
+authors.workspace = true
+repository.workspace = true
+default-run = "stackbuilder-desktop"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
+sb-server.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+tokio = { version = "1", features = ["time"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+open = "5"

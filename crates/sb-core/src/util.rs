@@ -129,7 +129,7 @@ mod tests {
     #[test]
     fn fit_is_tolerant() {
         assert_eq!(fit(1200.0, 400.0), 3);
-        assert_eq!(fit(1199.999_999_9, 400.0), 3);
+        assert_eq!(fit(1_199.999_999_9, 400.0), 3);
         assert_eq!(fit(-1.0, 3.0), 0);
         assert_eq!(fit(f64::NAN, 3.0), 0);
         assert_eq!(fit(10.0, 0.0), 0);

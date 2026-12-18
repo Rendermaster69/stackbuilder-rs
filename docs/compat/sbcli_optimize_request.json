@@ -1,0 +1,25 @@
+{
+  "mode": "optimize",
+  "product": {
+    "name": "Puzzel",
+    "length": 310,
+    "width": 230,
+    "height": 240,
+    "weight": 7.1
+  },
+  "pallet": "EUR",
+  "maxHeight": 1800,
+  "container": "40HC",
+  "images": false,
+  "optimize": {
+    "tolerance": [
+      6,
+      6,
+      6
+    ],
+    "step": 2,
+    "direction": "both",
+    "suggestions": 4,
+    "keepVolume": false
+  }
+}

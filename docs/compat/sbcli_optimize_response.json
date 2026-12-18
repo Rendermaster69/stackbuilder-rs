@@ -1,0 +1,156 @@
+{
+  "ok": true,
+  "mode": "optimize",
+  "product": {
+    "name": "Puzzel",
+    "length": 310.0,
+    "width": 230.0,
+    "height": 240.0,
+    "weight": 7.1,
+    "orientations": [
+      true,
+      true,
+      true
+    ],
+    "quantity": null
+  },
+  "requirements": {
+    "customer": null,
+    "pallet": {
+      "name": "EUR",
+      "length": 1200.0,
+      "width": 800.0,
+      "height": 144.0,
+      "weight": 25.0,
+      "maxLoad": 1500.0
+    },
+    "maxHeight": 1800.0,
+    "maxWeight": null,
+    "overhang": [
+      0.0,
+      0.0
+    ],
+    "maxLayers": null,
+    "maxCount": null,
+    "uprightOnly": null,
+    "priority": "count",
+    "container": {
+      "name": "40HC",
+      "length": 12032.0,
+      "width": 2352.0,
+      "height": 2698.0,
+      "maxLoad": 26500.0,
+      "load": "pallets",
+      "palletsStackable": false
+    }
+  },
+  "search": {
+    "tolerance": [
+      6.0,
+      6.0,
+      6.0
+    ],
+    "step": 2.0,
+    "direction": "both",
+    "variantsEvaluated": 342,
+    "seconds": 0.7
+  },
+  "current": {
+    "rank": 0,
+    "count": 84,
+    "layers": 7,
+    "perLayer": 12,
+    "tiHi": "12 x 7",
+    "layerPatterns": "Trilock|XP|f",
+    "layerTypes": 2,
+    "mixedOrientation": false,
+    "totalHeightMm": 1754.0,
+    "loadHeightMm": 1610.0,
+    "totalWeightKg": 621.4,
+    "loadWeightKg": 596.4,
+    "volumeEfficiencyPct": 90.4,
+    "airPct": 9.6,
+    "fillOfStackPct": 94.2,
+    "areaEfficiencyPct": 93.0,
+    "stability": 0.958,
+    "score": 1.0
+  },
+  "suggestions": [
+    {
+      "dL": 0.0,
+      "dW": -6.0,
+      "dH": 0.0,
+      "length": 310.0,
+      "width": 224.0,
+      "height": 240.0,
+      "count": 87,
+      "volumeEfficiencyPct": 91.2,
+      "change": 6.0,
+      "maxChange": 6.0,
+      "volumeChangePct": -2.6,
+      "extraPerPallet": 3,
+      "gainPct": 3.6,
+      "palletsPer1000Before": 11.9,
+      "palletsPer1000After": 11.49,
+      "advice": "breedte -6 mm → 87 per pallet (+3, +3,6%)",
+      "tiHi": "15 x 1 + 12 x 6",
+      "bestLayoutCount": 87,
+      "productsPerContainer": 2175,
+      "palletsPerContainer": 25
+    }
+  ],
+  "currentContainer": {
+    "container": "40HC",
+    "load": "pallets",
+    "loadedPalletDims": "1200 x 800 x 1754 mm",
+    "loadedPalletWeightKg": 621.4,
+    "palletsStackable": false,
+    "palletsPerContainer": 25,
+    "productsPerContainer": 2100,
+    "totalWeightKg": 15535.0,
+    "volumeEfficiencyPct": 55.1
+  },
+  "options": [
+    {
+      "rank": 1,
+      "count": 84,
+      "layers": 7,
+      "perLayer": 12,
+      "tiHi": "12 x 7",
+      "layerPatterns": "Trilock|XP|f",
+      "layerTypes": 2,
+      "mixedOrientation": false,
+      "totalHeightMm": 1754.0,
+      "loadHeightMm": 1610.0,
+      "totalWeightKg": 621.4,
+      "loadWeightKg": 596.4,
+      "volumeEfficiencyPct": 90.4,
+      "airPct": 9.6,
+      "fillOfStackPct": 94.2,
+      "areaEfficiencyPct": 93.0,
+      "stability": 0.958,
+      "score": 1.0
+    },
+    {
+      "rank": 2,
+      "count": 87,
+      "layers": 7,
+      "perLayer": 15,
+      "tiHi": "15 x 1 + 12 x 6",
+      "layerPatterns": "Column|XN|f / Trilock|XP|f",
+      "layerTypes": 3,
+      "mixedOrientation": true,
+      "totalHeightMm": 1798.0,
+      "loadHeightMm": 1654.0,
+      "totalWeightKg": 642.7,
+      "loadWeightKg": 617.7,
+      "volumeEfficiencyPct": 91.2,
+      "airPct": 8.8,
+      "fillOfStackPct": 92.5,
+      "areaEfficiencyPct": 84.0,
+      "stability": 1.384,
+      "score": 1.0
+    }
+  ],
+  "visuals": []
+}

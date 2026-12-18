@@ -1,0 +1,6 @@
+/target
+node_modules/
+*.log
+.DS_Store
+/data/*.local.json
+/app/src-tauri/gen/

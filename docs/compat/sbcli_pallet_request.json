@@ -1,0 +1,18 @@
+{
+  "mode": "pallet",
+  "product": {
+    "name": "RT-1001 Knuffel",
+    "length": 385,
+    "width": 285,
+    "height": 230,
+    "weight": 6.4,
+    "quantity": 1200
+  },
+  "pallet": "EUR",
+  "maxHeight": 1800,
+  "priority": "count",
+  "top": 3,
+  "container": "40HC",
+  "pdf": false,
+  "images": false
+}

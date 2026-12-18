@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/sb-core",
+    "crates/sb-io",
+    "crates/sb-server",
+    "crates/sb-cli",
+    "app/src-tauri",
+]
+# `cargo build` / `cargo test` at the root skip the desktop shell (it pulls in the webview stack).
+default-members = ["crates/sb-core", "crates/sb-io", "crates/sb-server", "crates/sb-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+authors = ["StackBuilder RS contributors"]
+repository = "https://github.com/Rendermaster69/stackbuilder-rs"
+
+[workspace.dependencies]
+sb-core = { path = "crates/sb-core" }
+sb-io = { path = "crates/sb-io" }
+sb-server = { path = "crates/sb-server" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rayon = "1"
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+
+# Fast dev builds that still run the solver at near-release speed.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.sb-core]
+opt-level = 3

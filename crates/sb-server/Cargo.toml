@@ -1,5 +1,6 @@
 [package]
 name = "sb-server"
+description = "StackBuilder RS HTTP API (axum) + embedded web UI"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,3 +8,24 @@ publish.workspace = true
 
 [dependencies]
 sb-core.workspace = true
+sb-io.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+axum = { version = "0.8", features = ["multipart", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "fs"] }
+tower = { version = "0.5", features = ["util", "timeout"] }
+tower-http = { version = "0.7", features = ["cors", "compression-gzip", "compression-br", "trace", "limit", "timeout"] }
+rust-embed = { version = "8", features = ["include-exclude"] }
+mime_guess = "2"
+uuid = { version = "1", features = ["v4", "v7"] }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+hmac = "0.13"
+sha2 = "0.11"
+directories = "6"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+
+[dev-dependencies]
+http-body-util = "0.1"

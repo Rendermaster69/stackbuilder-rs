@@ -10,7 +10,17 @@
 //! * [`presets`] — pallet / container / truck / flute reference data
 //! * [`default_customer_book`] — built-in customer profiles (Standaard, Action)
 
+pub mod chain;
+pub mod container;
+pub mod engine;
+pub mod metrics;
 pub mod model;
+pub mod pallet;
+pub mod pattern;
+pub mod presets;
+pub mod profiles;
+pub mod suggest;
+pub mod util;
 
 pub use model::*;
 
@@ -44,39 +54,66 @@ pub struct FluteInfo {
 
 /// Solve one request. Never panics: invalid input gives `ok = false` with messages.
 pub fn solve(req: &SolveRequest, book: &CustomerBook) -> SolveResponse {
-    let _ = (req, book);
-    // PLACEHOLDER — replaced by the real engine.
-    SolveResponse {
-        ok: false,
-        engine: ENGINE.to_string(),
-        chain: vec![],
-        pallets: vec![],
-        container: None,
-        totals: Totals::default(),
-        alternatives: vec![],
-        suggestions: vec![],
-        messages: vec![Message {
-            level: "error".into(),
-            code: "notImplemented".into(),
-            text: "engine not implemented yet".into(),
-        }],
-        resolved: ResolvedSettings::default(),
-        elapsed_ms: 0.0,
-        extra: Default::default(),
+    // The engine is written to be total (no unwrap on input-derived data, checked sizes); the
+    // unwind guard is only a last-resort safety net so a bug can never take a server down.
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine::solve(req, book))) {
+        Ok(r) => r,
+        Err(_) => SolveResponse {
+            ok: false,
+            engine: ENGINE.to_string(),
+            chain: vec![],
+            pallets: vec![],
+            container: None,
+            totals: Totals::default(),
+            alternatives: vec![],
+            suggestions: vec![],
+            messages: vec![Message {
+                level: "error".into(),
+                code: "internal".into(),
+                text: "interne fout in de rekenmotor; meld dit verzoek aan de ontwikkelaars".into(),
+            }],
+            resolved: ResolvedSettings::default(),
+            elapsed_ms: 0.0,
+            extra: req.extra.clone(),
+        },
     }
 }
 
 /// Solve many requests in parallel.
 pub fn solve_many(reqs: &[SolveRequest], book: &CustomerBook) -> Vec<SolveResponse> {
-    reqs.iter().map(|r| solve(r, book)).collect()
+    use rayon::prelude::*;
+    reqs.par_iter().map(|r| solve(r, book)).collect()
 }
 
 /// Pallets, containers, trucks and board grades.
 pub fn presets() -> Presets {
-    Presets::default()
+    presets::all()
 }
 
 /// Built-in customer profiles (same content as the plugin's klanten.json).
 pub fn default_customer_book() -> CustomerBook {
-    CustomerBook::default()
+    profiles::default_book()
+}
+
+// ------------------------------------------------------------------ clock (wasm-safe)
+
+#[cfg(not(all(target_arch = "wasm32", not(target_os = "wasi"))))]
+pub(crate) type Clock = std::time::Instant;
+#[cfg(all(target_arch = "wasm32", not(target_os = "wasi")))]
+pub(crate) type Clock = ();
+
+#[cfg(not(all(target_arch = "wasm32", not(target_os = "wasi"))))]
+pub(crate) fn now() -> Clock {
+    std::time::Instant::now()
+}
+#[cfg(all(target_arch = "wasm32", not(target_os = "wasi")))]
+pub(crate) fn now() -> Clock {}
+
+#[cfg(not(all(target_arch = "wasm32", not(target_os = "wasi"))))]
+pub(crate) fn elapsed(c: Clock) -> std::time::Duration {
+    c.elapsed()
+}
+#[cfg(all(target_arch = "wasm32", not(target_os = "wasi")))]
+pub(crate) fn elapsed(_c: Clock) -> std::time::Duration {
+    std::time::Duration::ZERO
 }

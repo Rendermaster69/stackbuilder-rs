@@ -1,5 +1,6 @@
 [package]
 name = "sb-io"
+description = "StackBuilder RS I/O: Excel/CSV import, xlsx/csv export, plugin (sbcli) compatibility, SVG/PNG/HTML visuals"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,3 +8,15 @@ publish.workspace = true
 
 [dependencies]
 sb-core.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
+anyhow.workspace = true
+rayon.workspace = true
+tracing.workspace = true
+calamine = "0.40"
+csv = "1.4"
+rust_xlsxwriter = "0.106"
+resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
+png = "0.18"
+directories = "6"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

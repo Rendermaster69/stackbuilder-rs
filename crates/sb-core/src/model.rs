@@ -266,8 +266,9 @@ pub enum Flute {
     Carton,
 }
 
-/// An inner box or an outer (shipper) case.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// An inner box or an outer (shipper) case. `"outer": {}` means: design an outer case for me
+/// (`enabled` defaults to true when the object is present).
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CaseSpec {
     pub enabled: bool,
@@ -285,6 +286,23 @@ pub struct CaseSpec {
     /// Edge crush test value of the board (kN/m) for the BCT check. Default from the flute.
     pub ect: Option<f64>,
     pub orientations: Option<Orientations>,
+}
+
+impl Default for CaseSpec {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            name: String::new(),
+            dims: None,
+            count: CountSpec::default(),
+            grid: None,
+            flute: None,
+            wall: None,
+            tare: None,
+            ect: None,
+            orientations: None,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

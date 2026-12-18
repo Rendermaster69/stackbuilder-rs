@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0a0c12">
+  <title>StackBuilder RS</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23ff3d6e'/%3E%3Cstop offset='1' stop-color='%23ffae42'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='3' y='16' width='12' height='12' rx='2.5' fill='url(%23g)'/%3E%3Crect x='17' y='16' width='12' height='12' rx='2.5' fill='url(%23g)' opacity='.7'/%3E%3Crect x='10' y='3' width='12' height='12' rx='2.5' fill='url(%23g)' opacity='.85'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three.module.min.js",
+      "three-addons": "./vendor/three-addons.min.js",
+      "camera-controls": "./vendor/camera-controls.module.min.js"
+    }
+  }
+  </script>
+  <link rel="modulepreload" href="vendor/three.module.min.js">
+  <link rel="modulepreload" href="vendor/three-addons.min.js">
+  <link rel="modulepreload" href="vendor/camera-controls.module.min.js">
+  <link rel="modulepreload" href="js/main.js">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="accentGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff3d6e"/><stop offset="1" stop-color="#ffae42"/></linearGradient>
+  </defs>
+  <symbol id="i-iso" viewBox="0 0 24 24"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Zm0 0v9m0 0 8-4.5M12 12 4 7.5M12 12v9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-front" viewBox="0 0 24 24"><rect x="4.5" y="5.5" width="15" height="13" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4.5 12h15" stroke="currentColor" stroke-width="1.2" opacity=".5"/></symbol>
+  <symbol id="i-side" viewBox="0 0 24 24"><rect x="7.5" y="5.5" width="9" height="13" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7.5 12h9" stroke="currentColor" stroke-width="1.2" opacity=".5"/></symbol>
+  <symbol id="i-top" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="15" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 4.5v15M4.5 12h15" stroke="currentColor" stroke-width="1.2" opacity=".5"/></symbol>
+  <symbol id="i-ortho" viewBox="0 0 24 24"><path d="M5 8h14M5 16h14M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" opacity=".5"/></symbol>
+  <symbol id="i-explode" viewBox="0 0 24 24"><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/><path d="M5 5l2.5 2.5M19 5l-2.5 2.5M5 19l2.5-2.5M19 19l-2.5-2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 4 8 4-8 4-8-4 8-4Zm-8 8 8 4 8-4M4 16l8 4 8-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13a.8.8 0 0 0 1.2.7l10.4-6.5a.8.8 0 0 0 0-1.4L9.2 4.8A.8.8 0 0 0 8 5.5Z" fill="currentColor"/></symbol>
+  <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M3.5 16.5 16.5 3.5l4 4-13 13-4-4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m7 13 2 2M10 10l1.5 1.5M13 7l2 2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9m4 0h3M4 17h3m4 0h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="15" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5 5 13.5h6l-1 8 8-11h-6l1-8Z" fill="currentColor"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3c.6 3.9 2.6 6 6.5 6.5C14.6 10 12.6 12.1 12 16c-.6-3.9-2.6-6-6.5-6.5C9.4 9 11.4 6.9 12 3Z" fill="currentColor"/><path d="M18.5 14.5c.3 1.9 1.2 2.8 3 3-1.8.3-2.7 1.2-3 3-.3-1.8-1.2-2.7-3-3 1.8-.2 2.7-1.1 3-3Z" fill="currentColor" opacity=".7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3.5h7l4.5 4.5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15.5a1 1 0 0 1 1-1Z M14 3.5V8h4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 11v5.5M12 7.6v.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4L12 4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 10v4.5M12 17v.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+</svg>
+
+<div id="app" class="app">
+  <div id="viewport" class="viewport" aria-label="3D"></div>
+  <div class="glow" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="brand-name">StackBuilder<b>RS</b></span>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="design" role="tab" data-i18n="tabDesign">Ontwerp</button>
+      <button class="tab" data-tab="batch" role="tab" data-i18n="tabBatch">Batch</button>
+    </nav>
+    <div class="top-right">
+      <span id="demoBadge" class="badge demo" hidden data-i18n-title="demoTitle"><i class="dot"></i><span data-i18n="demo">demo data</span></span>
+      <span id="engineChip" class="chip-time" title="engine"><svg class="ic"><use href="#i-bolt"/></svg><span id="engineTime">—</span></span>
+      <div class="seg" id="unitSeg" role="group" aria-label="units"><button data-unit="mm">mm</button><button data-unit="cm">cm</button></div>
+      <div class="seg" id="langSeg" role="group" aria-label="language"><button data-lang="nl">NL</button><button data-lang="en">EN</button></div>
+      <button id="btnMargins" class="btn ghost"><svg class="ic"><use href="#i-sliders"/></svg><span data-i18n="margins">Marges</span></button>
+      <div class="menu-wrap">
+        <button id="btnExport" class="btn primary" aria-haspopup="menu"><svg class="ic"><use href="#i-down"/></svg><span data-i18n="export">Export</span></button>
+        <div id="exportMenu" class="menu glass" role="menu" hidden>
+          <button role="menuitem" data-export="png" data-i18n="pngExport">Afbeelding (PNG)</button>
+          <button role="menuitem" data-export="report" data-i18n="report">Rapport (print/PDF)</button>
+          <button role="menuitem" data-export="json" data-i18n="jsonExport">JSON</button>
+          <button role="menuitem" data-export="copy" data-i18n="copyLink">API-request kopiëren</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================== input card ===================== -->
+  <aside id="inputCard" class="panel left glass" aria-label="input">
+    <div class="panel-scroll">
+      <section class="sec">
+        <div class="sec-head"><span class="sec-title" data-i18n="product">Product</span><span class="hint" data-i18n="dimsLWH">L × B × H</span></div>
+        <div class="dims-input" id="pDims">
+          <input inputmode="decimal" id="pL" aria-label="L" autocomplete="off">
+          <span class="x">×</span>
+          <input inputmode="decimal" id="pW" aria-label="B" autocomplete="off">
+          <span class="x">×</span>
+          <input inputmode="decimal" id="pH" aria-label="H" autocomplete="off">
+          <span class="unit u-len">mm</span>
+        </div>
+        <div class="row">
+          <label for="pWeight" data-i18n="weight">Gewicht</label>
+          <div class="field sm"><input inputmode="decimal" id="pWeight" data-i18n-ph="auto" autocomplete="off"><span class="unit">kg</span></div>
+        </div>
+      </section>
+
+      <section class="sec levels">
+        <div class="lvl" data-lvl="blister">
+          <label class="switch"><input type="checkbox" id="blOn"><span></span></label>
+          <span class="lvl-name" data-i18n="blister">Blister</span>
+          <div class="field xs"><input id="blCount" inputmode="numeric" placeholder="1" autocomplete="off"></div>
+          <span class="per" data-i18n="perBlister">st./blister</span>
+        </div>
+        <div class="lvl" data-lvl="inner">
+          <label class="switch"><input type="checkbox" id="inOn"><span></span></label>
+          <span class="lvl-name" data-i18n="inner">Inner</span>
+          <div class="field xs"><input id="inCount" data-i18n-ph="auto" autocomplete="off"></div>
+          <span class="per" data-i18n="perInner">per inner</span>
+        </div>
+        <div class="lvl" data-lvl="outer">
+          <label class="switch"><input type="checkbox" id="ouOn"><span></span></label>
+          <span class="lvl-name" data-i18n="outer">Omdoos</span>
+          <div class="field xs"><input id="ouCount" data-i18n-ph="auto" autocomplete="off"></div>
+          <span class="per" data-i18n="perOuter">per omdoos</span>
+        </div>
+      </section>
+
+      <section class="sec pickers">
+        <label class="pick"><span data-i18n="pallet">Pallet</span><select id="selPallet"></select></label>
+        <label class="pick"><span data-i18n="container">Container</span><select id="selContainer"></select></label>
+        <label class="pick"><span data-i18n="customer">Klant</span><select id="selCustomer"></select></label>
+        <div id="customerNotes" class="notes" hidden></div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-head"><span class="sec-title" data-i18n="priority">Prioriteit</span></div>
+        <div class="chips" id="prioChips" data-i18n-title="prioHint">
+          <button class="chip" data-prio="smart" data-i18n="prioSmart">Slim</button>
+          <button class="chip" data-prio="count" data-i18n="prioCount">Aantal</button>
+          <button class="chip" data-prio="air" data-i18n="prioAir">Minste lucht</button>
+          <button class="chip" data-prio="stability" data-i18n="prioStability">Stabiel</button>
+          <button class="chip" data-prio="simple" data-i18n="prioSimple">Eenvoudig</button>
+        </div>
+      </section>
+
+      <details class="more" id="more">
+        <summary><span class="plus">+</span> <span data-i18n="more">Meer</span></summary>
+        <div class="more-body">
+          <div class="grp">
+            <div class="grp-title" data-i18n="secProduct">Product</div>
+            <div class="row"><label for="pName" data-i18n="name">Naam</label><div class="field"><input id="pName" autocomplete="off"></div></div>
+            <div class="row"><label for="pSku" data-i18n="sku">Artikelnr.</label><div class="field"><input id="pSku" autocomplete="off"></div></div>
+            <div class="row"><label for="pColor" data-i18n="color">Kleur</label><div class="field color"><input type="color" id="pColor"><div class="swatches" id="swatches"></div></div></div>
+            <div class="row"><label data-i18n="orientations">Oriëntatie</label>
+              <div class="seg sm" id="orientSeg"><button data-or="all" data-i18n="orAll">Alle</button><button data-or="upright" data-i18n="orUpright">Rechtop</button><button data-or="flat" data-i18n="orFlat">Plat</button></div></div>
+            <div class="row"><label data-i18n="shape">Vorm</label>
+              <div class="seg sm" id="shapeSeg"><button data-shape="box" data-i18n="shapeBox">Doos</button><button data-shape="cylinder" data-i18n="shapeCylinder">Cilinder</button><button data-shape="bag" data-i18n="shapeBag">Zak</button></div></div>
+          </div>
+          <div class="grp">
+            <div class="grp-title" data-i18n="secBlister">Blister</div>
+            <div class="row"><label for="blHang" data-i18n="hangTab">Ophangoog</label><label class="switch"><input type="checkbox" id="blHang"><span></span></label></div>
+            <div class="row"><label for="blHeader" data-i18n="headerHeight">Kopkaart</label><div class="field sm"><input id="blHeader" inputmode="decimal"><span class="unit u-len">mm</span></div></div>
+            <div class="row"><label for="blCard" data-i18n="cardThickness">Kaartdikte</label><div class="field sm"><input id="blCard" inputmode="decimal"><span class="unit">mm</span></div></div>
+            <div class="row col"><label data-i18n="fixedDims">Vaste maat</label><div class="dims-input sm" data-dims="blister"><input inputmode="decimal" data-k="length" data-i18n-ph="auto"><span class="x">×</span><input inputmode="decimal" data-k="width" data-i18n-ph="auto"><span class="x">×</span><input inputmode="decimal" data-k="height" data-i18n-ph="auto"><span class="unit u-len">mm</span></div></div>
+          </div>
+          <div class="grp">
+            <div class="grp-title" data-i18n="secCases">Inner &amp; omdoos</div>
+            <div class="row col"><label data-i18n="innerDims">Inner vaste maat</label><div class="dims-input sm" data-dims="inner"><input inputmode="decimal" data-k="length" data-i18n-ph="auto"><span class="x">×</span><input inputmode="decimal" data-k="width" data-i18n-ph="auto"><span class="x">×</span><input inputmode="decimal" data-k="height" data-i18n-ph="auto"><span class="unit u-len">mm</span></div></div>
+            <div class="row col"><label data-i18n="outerDims">Omdoos vaste maat</label><div class="dims-input sm" data-dims="outer"><input inputmode="decimal" data-k="length" data-i18n-ph="auto"><span class="x">×</span><input inputmode="decimal" data-k="width" data-i18n-ph="auto"><span class="x">×</span><input inputmode="decimal" data-k="height" data-i18n-ph="auto"><span class="unit u-len">mm</span></div></div>
+            <div class="row"><label for="ouFlute" data-i18n="flute">Golf</label><div class="field"><select id="ouFlute"></select></div></div>
+            <div class="row"><label for="ouWall" data-i18n="wall">Wand</label><div class="field sm"><input id="ouWall" inputmode="decimal" data-i18n-ph="auto"><span class="unit">mm</span></div></div>
+          </div>
+          <div class="grp">
+            <div class="grp-title" data-i18n="secPallet">Pallet &amp; stapelen</div>
+            <div class="row"><label for="cMaxH" data-i18n="maxHeight">Max. hoogte</label><div class="field sm"><input id="cMaxH" inputmode="decimal" placeholder="1800"><span class="unit u-len">mm</span></div></div>
+            <div class="row"><label for="cMaxW" data-i18n="maxWeight">Max. gewicht</label><div class="field sm"><input id="cMaxW" inputmode="decimal" data-i18n-ph="auto"><span class="unit">kg</span></div></div>
+            <div class="row"><label data-i18n="overhang">Overhang</label><div class="pair"><div class="field xs"><input id="cOvL" inputmode="decimal" placeholder="0"></div><div class="field xs"><input id="cOvW" inputmode="decimal" placeholder="0"></div><span class="unit u-len">mm</span></div></div>
+            <div class="row"><label for="cMaxLayers" data-i18n="maxLayers">Max. lagen</label><div class="field xs"><input id="cMaxLayers" inputmode="numeric" placeholder="–"></div></div>
+            <div class="row"><label for="cMaxCount" data-i18n="maxCount">Max. dozen</label><div class="field xs"><input id="cMaxCount" inputmode="numeric" placeholder="–"></div></div>
+            <div class="row"><label for="cGap" data-i18n="caseGap">Ruimte tussen dozen</label><div class="field sm"><input id="cGap" inputmode="decimal" placeholder="0"><span class="unit u-len">mm</span></div></div>
+            <div class="row"><label for="cUpright" data-i18n="uprightOnly">Rechtop</label><label class="switch"><input type="checkbox" id="cUpright"><span></span></label></div>
+            <div class="row"><label for="cMixL" data-i18n="mixedLayers">Gemengde lagen</label><label class="switch"><input type="checkbox" id="cMixL"><span></span></label></div>
+            <div class="row"><label for="cMixO" data-i18n="mixedOrient">Gedraaid in laag</label><label class="switch"><input type="checkbox" id="cMixO"><span></span></label></div>
+            <div class="row"><label for="cStack" data-i18n="stackable">Stapelbaar</label><label class="switch"><input type="checkbox" id="cStack"><span></span></label></div>
+          </div>
+          <div class="grp">
+            <div class="grp-title" data-i18n="secQty">Aantal &amp; kosten</div>
+            <div class="row"><label for="qQty" data-i18n="quantity">Te verschepen</label><div class="field sm"><input id="qQty" inputmode="numeric" placeholder="–"><span class="unit">st.</span></div></div>
+            <div class="row"><label for="qFreight" data-i18n="freight">Vracht</label><div class="field sm"><input id="qFreight" inputmode="decimal" placeholder="–"><span class="unit">€</span></div></div>
+            <div class="row"><label for="qPallet" data-i18n="perPallet">Per pallet</label><div class="field sm"><input id="qPallet" inputmode="decimal" placeholder="–"><span class="unit">€</span></div></div>
+            <div class="row"><label for="qBoard" data-i18n="boardPrice">Karton €/m²</label><div class="field sm"><input id="qBoard" inputmode="decimal" placeholder="–"><span class="unit">€</span></div></div>
+            <div class="row"><label for="qCo2" data-i18n="co2">CO₂</label><div class="field sm"><input id="qCo2" inputmode="decimal" placeholder="2400"><span class="unit">kg</span></div></div>
+          </div>
+          <div class="grp">
+            <div class="grp-title" data-i18n="secExtra">Extra velden (CRM)</div>
+            <div id="extraList" class="extra-list"></div>
+            <button class="btn link" id="btnAddExtra" data-i18n="addField">+ veld</button>
+          </div>
+        </div>
+      </details>
+    </div>
+  </aside>
+
+  <!-- ===================== KPI strip ===================== -->
+  <section id="kpis" class="kpis glass" aria-live="polite">
+    <div class="kpi hero"><span class="k-label" data-i18n="perPalletKpi">Per pallet</span><span class="k-val" id="kPallet">–</span><span class="k-sub" id="kPalletSub"></span></div>
+    <div class="kpi hero"><span class="k-label" data-i18n="perContainerKpi">Per container</span><span class="k-val" id="kContainer">–</span><span class="k-sub" id="kContainerSub"></span></div>
+    <div class="kpi"><span class="k-label" data-i18n="airKpi">Lucht</span><span class="k-val" id="kAir">–</span><span class="k-bar"><i id="kAirBar"></i></span></div>
+    <div class="kpi"><span class="k-label" data-i18n="tihiKpi">TiHi</span><span class="k-val sm" id="kTihi">–</span><span class="k-sub" id="kTihiSub"></span></div>
+    <div class="kpi"><span class="k-label" data-i18n="heightKpi">Hoogte</span><span class="k-val sm" id="kHeight">–</span><span class="k-sub" id="kHeightSub"></span></div>
+    <div class="kpi"><span class="k-label" data-i18n="weightKpi">Gewicht</span><span class="k-val sm" id="kWeight">–</span><span class="k-sub" id="kWeightSub"></span></div>
+    <div class="kpi"><span class="k-label" data-i18n="ppwrKpi">PPWR lege ruimte</span><span class="k-val sm" id="kPpwr">–</span><span class="k-sub" id="kPpwrSub"></span></div>
+  </section>
+
+  <nav id="crumbs" class="crumbs glass" aria-label="drill-down"></nav>
+
+  <!-- ===================== results ===================== -->
+  <aside id="results" class="panel right glass" aria-label="results">
+    <div class="panel-scroll">
+      <section class="res-sec">
+        <div class="sec-head"><span class="sec-title" data-i18n="options">Palletopties</span><span class="hint" id="optCount"></span></div>
+        <div id="options" class="options"></div>
+      </section>
+      <section class="res-sec">
+        <div class="sec-head"><span class="sec-title spark"><svg class="ic"><use href="#i-spark"/></svg><span data-i18n="suggestions">Slimme voorstellen</span></span></div>
+        <div id="suggestions" class="suggestions"></div>
+      </section>
+      <section class="res-sec">
+        <div class="sec-head"><span class="sec-title" data-i18n="alternatives">Alternatieven</span></div>
+        <div id="alternatives" class="alts"></div>
+      </section>
+      <section class="res-sec">
+        <div class="sec-head"><span class="sec-title" data-i18n="messages">Meldingen</span></div>
+        <div id="messages" class="msgs"></div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- ===================== 3D toolbar ===================== -->
+  <div id="toolbar" class="toolbar glass">
+    <div class="tb-group">
+      <button class="tb" data-view="iso" data-i18n-title="iso"><svg class="ic"><use href="#i-iso"/></svg><span data-i18n="iso">ISO</span><kbd>1</kbd></button>
+      <button class="tb" data-view="front" data-i18n-title="front"><svg class="ic"><use href="#i-front"/></svg><span data-i18n="front">Voor</span><kbd>2</kbd></button>
+      <button class="tb" data-view="side" data-i18n-title="side"><svg class="ic"><use href="#i-side"/></svg><span data-i18n="side">Zij</span><kbd>3</kbd></button>
+      <button class="tb" data-view="top" data-i18n-title="top"><svg class="ic"><use href="#i-top"/></svg><span data-i18n="top">Boven</span><kbd>4</kbd></button>
+    </div>
+    <div class="tb-sep"></div>
+    <div class="tb-group">
+      <button class="tb icon" id="tbOrtho" data-i18n-title="ortho"><svg class="ic"><use href="#i-ortho"/></svg></button>
+      <button class="tb icon" id="tbFit" data-i18n-title="fit"><svg class="ic"><use href="#i-fit"/></svg></button>
+      <button class="tb icon on" id="tbDims" data-i18n-title="dimsToggle"><svg class="ic"><use href="#i-ruler"/></svg></button>
+      <button class="tb icon on" id="tbAO" data-i18n-title="ao"><svg class="ic"><use href="#i-sun"/></svg></button>
+    </div>
+    <div class="tb-sep"></div>
+    <label class="tb-slider" data-i18n-title="explodeTitle"><svg class="ic"><use href="#i-explode"/></svg><input type="range" id="explode" min="0" max="100" value="0" step="1" aria-label="explode"><output id="explodeOut">0%</output></label>
+    <div class="tb-sep"></div>
+    <label class="tb-slider" data-i18n-title="layerTitle"><svg class="ic"><use href="#i-layers"/></svg><input type="range" id="layers" min="0" max="1" value="1" step="1" aria-label="layers"><output id="layersOut">–</output></label>
+    <button class="tb play" id="tbBuild" data-i18n-title="buildTitle"><svg class="ic"><use href="#i-play"/></svg><span data-i18n="build">Bouw</span></button>
+  </div>
+
+  <div id="tooltip" class="tooltip glass" hidden></div>
+  <div id="hint" class="hint-float"></div>
+
+  <!-- ===================== batch ===================== -->
+  <section id="batchView" class="batch" hidden>
+    <div class="batch-inner glass">
+      <div class="batch-head">
+        <div><h2 data-i18n="batchTitle">Batch</h2><p class="muted" data-i18n="batchHint"></p></div>
+        <button class="btn ghost" id="btnTemplate"><svg class="ic"><use href="#i-file"/></svg><span data-i18n="batchTemplate">Voorbeeld-CSV</span></button>
+      </div>
+      <label id="dropZone" class="drop">
+        <input type="file" id="batchFile" accept=".xlsx,.xls,.csv,text/csv" hidden>
+        <svg class="ic big"><use href="#i-file"/></svg>
+        <span class="drop-title" data-i18n="batchDrop">Sleep een bestand hierheen</span>
+        <span class="muted"><span data-i18n="batchOr">of</span> <u data-i18n="batchPick">kies bestand</u></span>
+      </label>
+      <div id="batchStatus" class="batch-status"></div>
+      <div id="batchTable" class="batch-table"></div>
+    </div>
+  </section>
+
+  <!-- ===================== margins sheet ===================== -->
+  <div id="sheetBackdrop" class="backdrop" hidden></div>
+  <aside id="marginsSheet" class="sheet glass" aria-hidden="true" aria-labelledby="mTitle">
+    <div class="sheet-head">
+      <div><h2 id="mTitle" data-i18n="marginsTitle">Marges</h2><p class="muted" data-i18n="marginsSub"></p></div>
+      <button class="btn icon ghost" id="btnCloseSheet" data-i18n-aria="close"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div id="marginsForm" class="margins-form"></div>
+    <div class="sheet-foot">
+      <button class="btn ghost" id="btnResetMargins" data-i18n="reset">Standaard herstellen</button>
+      <button class="btn primary" id="btnDoneSheet" data-i18n="close">Sluiten</button>
+    </div>
+  </aside>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="boot" class="boot"><span class="logo big" aria-hidden="true"><i></i><i></i><i></i></span></div>
+</div>
+
+<div id="report" class="report" aria-hidden="true"></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

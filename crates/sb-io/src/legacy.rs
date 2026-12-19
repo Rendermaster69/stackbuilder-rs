@@ -36,6 +36,8 @@ pub struct LegacyContext<'a> {
     pub write_files: bool,
     /// Progress messages (the CLI prints them on stderr).
     pub progress: Option<&'a (dyn Fn(&str) + Sync)>,
+    /// Most articles in one batch (`items` or rows of `excel`); None = no limit (local CLI).
+    pub max_items: Option<usize>,
 }
 
 impl<'a> LegacyContext<'a> {
@@ -47,6 +49,7 @@ impl<'a> LegacyContext<'a> {
             allow_output_dir: true,
             write_files: true,
             progress: None,
+            max_items: None,
         }
     }
     fn say(&self, msg: &str) {
@@ -407,6 +410,107 @@ fn no_suggestions() -> SuggestOptions {
         enabled: false,
         ..Default::default()
     }
+}
+
+/// Grid steps per side the engine evaluates before it keeps only the nearest ones (see
+/// `sb_core::suggest`): a finer grid is searched by breakpoints instead.
+const GRID_STEPS_PER_SIDE: u64 = 12;
+
+/// Grid steps per side of one axis (at most 40, like the engine) and the number of sides.
+fn grid_axis(so: &SuggestOptions, tol: f64) -> (u64, u64) {
+    let dir = so.direction.trim().to_ascii_lowercase();
+    let sides = match dir.as_str() {
+        "shrink" | "kleiner" | "smaller" | "grow" | "groter" | "larger" => 1,
+        _ => 2,
+    };
+    let step = if so.step > 0.0 && so.step.is_finite() {
+        so.step
+    } else {
+        1.0
+    };
+    let tol = if tol.is_finite() {
+        tol.clamp(0.0, 200.0)
+    } else {
+        0.0
+    };
+    let mut n = (tol / step + 1e-9).floor() as u64;
+    if so.step > 0.0 {
+        n = n.min(40);
+    }
+    (n, sides)
+}
+
+/// Size changes of the plugin's grid search: every L/W/H combination at `step` mm (whole mm for
+/// the breakpoint search, `step` 0) within the tolerance, without the unchanged size.
+fn grid_variants(so: &SuggestOptions) -> u64 {
+    so.tolerance
+        .iter()
+        .map(|t| {
+            let (n, sides) = grid_axis(so, *t);
+            1 + n * sides
+        })
+        .product::<u64>()
+        .saturating_sub(1)
+}
+
+/// Whether the engine can evaluate the whole grid of `so`. A larger grid is cut to the nearest
+/// steps per side and the smallest total changes, which misses the real gains of a fine grid
+/// (step 1 mm, tolerance 15 mm: nothing beyond about 8 mm).
+fn grid_fits_engine(so: &SuggestOptions) -> bool {
+    so.step > 0.0
+        && grid_variants(so) <= sb_core::suggest::MAX_VARIANTS as u64
+        && so
+            .tolerance
+            .iter()
+            .all(|t| grid_axis(so, *t).0 <= GRID_STEPS_PER_SIDE)
+}
+
+/// Move suggestions of the breakpoint search onto the plugin's grid of `so.step` mm. A shrink
+/// goes to the grid point at or beyond it (a smaller case never holds fewer per pallet), a
+/// growth to the grid point at or below it. Suggestions that leave the tolerance or the volume
+/// limit are dropped and duplicates merged; `optimize_mode` re-solves what is left.
+fn snap_to_grid(sugs: &mut Vec<Suggestion>, so: &SuggestOptions) {
+    let step = so.step;
+    let mut seen: Vec<Dims> = Vec::new();
+    sugs.retain_mut(|s| {
+        let from = s.from.as_array();
+        let to = s.to.as_array();
+        let mut out = from;
+        let mut change = 0.0;
+        for k in 0..3 {
+            let d = to[k] - from[k];
+            let g = if d < -1e-9 {
+                -((-d / step - 1e-6).ceil()) * step
+            } else if d > 1e-9 {
+                (d / step + 1e-6).floor() * step
+            } else {
+                0.0
+            };
+            let (n, _) = grid_axis(so, so.tolerance[k]);
+            if g.abs() > n as f64 * step + 1e-6 || from[k] + g <= 0.5 {
+                return false;
+            }
+            out[k] = from[k] + g;
+            change += g.abs();
+        }
+        let nd = Dims::from_array(out);
+        if out == from || seen.contains(&nd) {
+            return false;
+        }
+        if let Some(r) = so.min_volume_ratio.filter(|r| r.is_finite()) {
+            if nd.volume() < r * s.from.volume() - 1e-6 {
+                return false;
+            }
+        }
+        seen.push(nd);
+        s.to = nd;
+        s.change_mm = change;
+        // the engine's sentence describes the size before snapping
+        s.text.clear();
+        s.text_en.clear();
+        true
+    });
+    sugs.sort_by(|a, b| a.change_mm.total_cmp(&b.change_mm));
 }
 
 // ------------------------------------------------------------------------------------------
@@ -843,8 +947,16 @@ fn single(lr: &LegacyRequest, mode: &str, ctx: &LegacyContext, t0: Instant) -> V
     let mut req = base_request(lr, &eff);
     req.product = product;
     req.quantity = lp.quantity.filter(|q| *q > 0.0).map(|q| q.round() as u64);
+    let mut grid = None;
     req.suggest = Some(if mode.starts_with("optimi") {
-        suggest_options(lr)
+        let mut so = suggest_options(lr);
+        if so.step > 0.0 && !grid_fits_engine(&so) {
+            // the engine's breakpoint search finds every size where the count changes; the
+            // results are put on the requested grid afterwards
+            grid = Some(so.clone());
+            so.step = 0.0;
+        }
+        so
     } else {
         no_suggestions()
     });
@@ -852,7 +964,15 @@ fn single(lr: &LegacyRequest, mode: &str, ctx: &LegacyContext, t0: Instant) -> V
         req.top = Some(req.top.unwrap_or(5).max(2));
     }
     ctx.say(&format!("StackBuilder RS: {} ({mode})", req.product.name));
-    let resp = sb_core::solve(&req, &ctx.book);
+    let mut resp = sb_core::solve(&req, &ctx.book);
+    if let Some(so) = grid {
+        snap_to_grid(&mut resp.suggestions, &so);
+        resp.extra
+            .insert("searchMethod".into(), json!("breakpoints"));
+        resp.extra
+            .insert("variantsEvaluated".into(), json!(grid_variants(&so)));
+        req.suggest = Some(so);
+    }
     let mode_out = if mode == "optimise" { "optimize" } else { mode };
     if !resp.ok || resp.pallets.is_empty() {
         let mut e = engine_error(mode_out, &resp);
@@ -880,11 +1000,12 @@ fn common_head(
     out
 }
 
+/// Warnings and errors, plus the notice that the size search was cut short.
 fn messages_json(resp: &SolveResponse) -> Value {
     serde_json::to_value(
         resp.messages
             .iter()
-            .filter(|m| m.level != "info")
+            .filter(|m| m.level != "info" || m.code == "suggestCapped")
             .collect::<Vec<_>>(),
     )
     .unwrap_or(Value::Null)
@@ -1141,9 +1262,27 @@ fn optimize_mode(
     let variants = sb_core::solve_many(&variant_reqs, &ctx.book);
     let before = best.count.max(1) as f64;
     let vol_from = req.product.dims.volume();
+    let snapped = resp.extra.get("searchMethod").and_then(Value::as_str) == Some("breakpoints")
+        && so.step > 0.0;
+    // after snapping onto the grid, a larger change must still win something (per pallet or
+    // per container) over every smaller one
+    let mut top = (
+        best.count as u64,
+        resp.totals.units_per_container_pallets.unwrap_or(0),
+    );
     let mut suggestions = Vec::new();
     let mut best_variant: Option<(&PalletSolution, String)> = None;
     for (s, v) in wanted.iter().zip(variants.iter()) {
+        if snapped {
+            let got = (
+                v.pallets.first().map_or(0, |p| p.count as u64),
+                v.totals.units_per_container_pallets.unwrap_or(0),
+            );
+            if got.0 <= top.0 && got.1 <= top.1 {
+                continue;
+            }
+            top = (top.0.max(got.0), top.1.max(got.1));
+        }
         let d = [
             s.to.length - s.from.length,
             s.to.width - s.from.width,
@@ -1241,7 +1380,10 @@ fn optimize_mode(
             "palletsPerContainer".into(),
             json!(v.totals.pallets_per_container),
         );
-        m.insert("text".into(), json!(s.text));
+        m.insert(
+            "text".into(),
+            json!(if s.text.is_empty() { &advice } else { &s.text }),
+        );
         m.insert("metric".into(), json!(s.metric));
         if best_variant.is_none() {
             if let Some(p) = vbest {
@@ -1250,19 +1392,26 @@ fn optimize_mode(
         }
         suggestions.push(Value::Object(m));
     }
+    // "grid": every grid point computed; "breakpoints": every size where the count changes
+    // computed (and put on the grid), which covers the same grid points
+    let method = resp
+        .extra
+        .get("searchMethod")
+        .and_then(Value::as_str)
+        .unwrap_or(if so.step > 0.0 { "grid" } else { "breakpoints" });
+    let capped = resp.messages.iter().any(|m| m.code == "suggestCapped");
     let variants_evaluated = resp
         .extra
         .get("variantsEvaluated")
         .cloned()
         .unwrap_or_else(|| {
-            let steps = |t: f64| {
-                if so.step > 0.0 {
-                    (2.0 * t / so.step).floor() + 1.0
-                } else {
-                    2.0 * t + 1.0
-                }
-            };
-            json!((steps(so.tolerance[0]) * steps(so.tolerance[1]) * steps(so.tolerance[2])) as u64)
+            let all = grid_variants(&so);
+            if capped && method == "grid" {
+                // the engine computed only the smallest changes
+                json!(all.min(sb_core::suggest::MAX_VARIANTS as u64))
+            } else {
+                json!(all)
+            }
         });
     out.insert(
         "search".into(),
@@ -1271,11 +1420,17 @@ fn optimize_mode(
             "step": so.step,
             "direction": so.direction,
             "variantsEvaluated": variants_evaluated,
+            "method": method,
+            "complete": !capped,
             "seconds": round1(t0.elapsed().as_secs_f64()),
         }),
     );
     out.insert("current".into(), Value::Object(option_json(best, 0)));
     out.insert("suggestions".into(), Value::Array(suggestions));
+    let notes = messages_json(resp);
+    if notes.as_array().is_some_and(|a| !a.is_empty()) {
+        out.insert("messages".into(), notes);
+    }
     let current_container = resp
         .container
         .as_ref()
@@ -1509,7 +1664,18 @@ fn batch(lr: &LegacyRequest, ctx: &LegacyContext, t0: Instant) -> Value {
     let mut reqs: Vec<SolveRequest> = Vec::new();
     let mut rows: Vec<Option<usize>> = Vec::new();
     let mut source = Map::new();
+    let too_many = |n: usize| {
+        let max = ctx.max_items.filter(|m| n > *m)?;
+        Some(err(
+            "batch",
+            format!("{n} artikelen; maximaal {max} per batch"),
+            "Splits de lijst in kleinere delen.",
+        ))
+    };
     if let Some(items) = &lr.items {
+        if let Some(e) = too_many(items.len()) {
+            return e;
+        }
         source.insert("items".into(), json!(items.len()));
         for (i, it) in items.iter().enumerate() {
             let prod_v = it.get("product").cloned().unwrap_or_else(|| it.clone());
@@ -1551,6 +1717,9 @@ fn batch(lr: &LegacyRequest, ctx: &LegacyContext, t0: Instant) -> Value {
         ctx.say(&format!("Lijst lezen: {x}"));
         match import_path(Path::new(x), &opts) {
             Ok(imp) => {
+                if let Some(e) = too_many(imp.requests.len() + imp.errors.len()) {
+                    return e;
+                }
                 source.insert("excel".into(), json!(x));
                 source.insert("sheet".into(), json!(imp.sheet));
                 source.insert("units".into(), json!(imp.units.as_str()));
@@ -2018,6 +2187,119 @@ mod tests {
         }
         assert_eq!(out["viaPallets"]["perPallet"], json!(44));
         assert_eq!(out["looseCases"]["casesPerContainer"], json!(2728));
+    }
+
+    fn optimize(tolerance: f64, step: f64) -> Value {
+        let ctx = LegacyContext {
+            write_files: false,
+            ..LegacyContext::new(sb_core::default_customer_book())
+        };
+        run_legacy(
+            &json!({
+                "mode": "optimize",
+                "product": { "length": 427, "width": 300, "height": 230, "weight": 6 },
+                "optimize": { "tolerance": [tolerance, tolerance, tolerance], "step": step }
+            }),
+            &ctx,
+        )
+    }
+
+    #[test]
+    fn fine_grid_still_finds_the_gains() {
+        // the engine computes at most 900 grid points: a 1 mm grid of +-15 mm used to search
+        // only changes of about 8 mm and report "no suggestions" for 29,791 variants
+        let smart = optimize(15.0, 0.0);
+        assert_eq!(smart["ok"], json!(true), "{smart}");
+        let current = smart["current"]["count"].as_u64().unwrap();
+        let first_smart = &smart["suggestions"][0];
+        assert!(first_smart["count"].as_u64().unwrap() > current, "{smart}");
+
+        for step in [1.0, 2.0] {
+            let out = optimize(15.0, step);
+            assert_eq!(out["ok"], json!(true), "{out}");
+            assert_eq!(out["current"]["count"].as_u64().unwrap(), current);
+            let sugs = out["suggestions"].as_array().unwrap();
+            assert!(!sugs.is_empty(), "step {step}: {out}");
+            let mut last = current;
+            for s in sugs {
+                let count = s["count"].as_u64().unwrap();
+                assert!(count > current, "{s}");
+                for k in ["dL", "dW", "dH"] {
+                    let d = s[k].as_f64().unwrap();
+                    assert!(d.abs() <= 15.0 + 1e-9, "{s}");
+                    assert!(
+                        (d / step - (d / step).round()).abs() < 1e-9,
+                        "{k} on the grid: {s}"
+                    );
+                }
+                assert!(!s["text"].as_str().unwrap().is_empty());
+                last = last.max(count);
+            }
+            // the grid search reaches the same best result as the breakpoint search
+            let best_smart = smart["suggestions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s["count"].as_u64().unwrap())
+                .max()
+                .unwrap();
+            if step == 1.0 {
+                assert_eq!(last, best_smart, "{out}");
+            }
+            assert_eq!(out["search"]["method"], json!("breakpoints"));
+            assert_eq!(out["search"]["step"], json!(step));
+        }
+        assert_eq!(
+            optimize(15.0, 1.0)["search"]["variantsEvaluated"],
+            json!(29_790)
+        );
+        // a grid the engine can cover is still searched point by point (plugin: 342 variants)
+        let small = optimize(6.0, 2.0);
+        assert_eq!(small["search"]["method"], json!("grid"));
+        assert_eq!(small["search"]["variantsEvaluated"], json!(342));
+    }
+
+    #[test]
+    fn grid_snapping() {
+        let so = SuggestOptions {
+            tolerance: [15.0, 15.0, 0.0],
+            step: 5.0,
+            ..Default::default()
+        };
+        assert_eq!(grid_variants(&so), 7 * 7 - 1);
+        assert!(!grid_fits_engine(&SuggestOptions {
+            tolerance: [15.0, 0.0, 0.0],
+            step: 1.0,
+            direction: "shrink".into(),
+            ..Default::default()
+        }));
+        // a real suggestion as template (its other fields do not matter here)
+        let req: SolveRequest = serde_json::from_value(json!({
+            "product": { "length": 427, "width": 300, "height": 230, "weight": 6 },
+            "suggest": { "tolerance": [15, 15, 15] }
+        }))
+        .unwrap();
+        let template = sb_core::solve(&req, &sb_core::default_customer_book())
+            .suggestions
+            .into_iter()
+            .next()
+            .expect("a suggestion");
+        let sug = |to: [f64; 3]| Suggestion {
+            from: Dims::new(427.0, 300.0, 230.0),
+            to: Dims::from_array(to),
+            ..template.clone()
+        };
+        let mut v = vec![
+            sug([414.0, 300.0, 230.0]), // -13 -> -15
+            sug([415.0, 300.0, 230.0]), // -12 -> -15 (duplicate)
+            sug([427.0, 297.0, 233.0]), // -3, +3 -> -5, 0
+            sug([410.0, 300.0, 230.0]), // -17 -> -20: outside the tolerance
+        ];
+        snap_to_grid(&mut v, &so);
+        let to: Vec<[f64; 3]> = v.iter().map(|s| s.to.as_array()).collect();
+        assert_eq!(to, vec![[427.0, 295.0, 230.0], [412.0, 300.0, 230.0]]);
+        assert_eq!(v[1].change_mm, 15.0);
+        assert!(v[0].text.is_empty());
     }
 
     #[test]

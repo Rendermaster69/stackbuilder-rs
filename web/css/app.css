@@ -419,6 +419,12 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .drop .ic.big { color: var(--a2); }
 .drop-title { font-weight: 650; font-size: 15px; color: var(--text); }
 .batch-status { font-size: 12.5px; color: var(--text-2); display: flex; align-items: center; gap: 12px; min-height: 20px; }
+.batch-warn { color: var(--warn); }
+.batch-issues { flex: none; max-height: 132px; overflow: auto; font-size: 12px; padding: 8px 12px; border-radius: 12px; border: 1px solid rgba(255, 200, 87, .25); background: rgba(255, 200, 87, .06); }
+.batch-issues[hidden] { display: none; }
+.batch-issues ul { margin: 0; padding-left: 18px; }
+.batch-issues li.err { color: var(--err); }
+.batch-issues li.warn { color: var(--warn); }
 .batch-table { overflow: auto; flex: 1; border-radius: 14px; border: 1px solid var(--line); }
 .batch-table:empty { display: none; }
 table.bt { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }

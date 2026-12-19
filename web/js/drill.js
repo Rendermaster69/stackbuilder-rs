@@ -147,6 +147,9 @@ export class Drill {
   }
 
   clear() {
+    // a running build animation belongs to the old scene: it must not hide layers of the new one
+    this.buildTween?.stop?.();
+    this.buildTween = null;
     for (const s of this.stages) s.dispose();
     this.stages = [];
     this.explode = 0;
@@ -218,7 +221,9 @@ export class Drill {
         const m = T(cx, cy, cz).multiply(r.rot ? ROT90 : ID).multiply(om);
         items.push({
           m, layer: li, drop: Math.max(400, pat.height * 3),
-          ex: new THREE.Vector3((cx - L / 2) * 0.55, (cy - W / 2) * 0.55, li * pat.height * 0.7 + pat.height * 0.2),
+          // lift by the layer's own height in the stack (layer.z), not li x its pattern height: with
+          // taller layers below shorter ones the offsets must still grow upwards, or layers overlap
+          ex: new THREE.Vector3((cx - L / 2) * 0.55, (cy - W / 2) * 0.55, layer.z * 0.7 + pat.height * 0.2),
           info: { level: unit.level, layer: li, n: j },
         });
       });
@@ -351,10 +356,11 @@ export class Drill {
       const cp = g.childPlaced;
       const items = [];
       if (lvl.level === 'blister') {
-        const bl = blisterLayout(lvl, chain);
+        // flat blister: the products lift up out of the bubble, spread along the width
+        const bl = blisterLayout(lvl, chain, !!this.look.hangTab);
         bl.slots.forEach((s, n) => items.push({
           m: T(s.x, s.y, s.z).multiply(om), layer: s.k, drop: lvl.dims.height,
-          ex: new THREE.Vector3((s.i - (g.nx - 1) / 2) * cp.length * 0.4, -lvl.dims.width * 1.2, 0),
+          ex: new THREE.Vector3((s.i - (g.nx - 1) / 2) * cp.length * 0.4, (s.j - (g.ny - 1) / 2) * cp.width * 0.4, lvl.dims.height * 1.6),
           info: { level: child.level, n },
         }));
       } else {

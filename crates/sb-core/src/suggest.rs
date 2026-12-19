@@ -13,7 +13,10 @@
 //! plus the tolerance extremes. Each breakpoint maps back to a whole-mm change of the varied
 //! level. Variants are evaluated in parallel (rayon) with a cached layer solver, pruned with a
 //! volume upper bound, and reduced to a Pareto front: for each gain level the smallest change.
+//! That quick pass only proposes candidates; every reported number comes from re-solving the
+//! variant the way `solve()` would after the change (chain designed afresh, full pallet ranking).
 
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 
 use rayon::prelude::*;
@@ -25,8 +28,13 @@ use crate::util::{en_int, en_num, fit, nl_int, nl_num, pct, r1};
 
 /// Hard cap on evaluated variants.
 pub const MAX_VARIANTS: usize = 900;
-/// Safety net: stop evaluating after this long (normal requests finish far below it).
+/// Safety net: stop evaluating after this long (normal requests finish far below it). Checked per
+/// variant; the final check of the Pareto candidates always gets one batch.
 pub const TIME_BUDGET: Duration = Duration::from_millis(4000);
+/// Most Pareto candidates per level that are re-solved exactly (see `Ctx::exact`).
+pub const MAX_EXACT: usize = 64;
+/// Candidates re-solved in parallel per round.
+const EXACT_BATCH: usize = 8;
 
 fn msg(level: &str, code: &str, text: impl Into<String>) -> Message {
     Message {
@@ -91,11 +99,33 @@ impl Ctx<'_> {
         self.ev.eval(&ship)
     }
 
+    /// The variant as `solve()` reports it once the change is applied: the chain designed afresh
+    /// (the frozen base designs only steer the candidate search) and the first option of the full
+    /// pallet ranking. Suggestions are reported with this, so applying one reproduces its numbers.
+    fn exact(&self, level: Level, d: Dims) -> Option<(ChainCand, Eval)> {
+        if !d.is_valid() || d.as_array().iter().any(|x| *x > crate::engine::MAX_SIDE) {
+            return None;
+        }
+        let r = with_dims(self.req, level, d);
+        let dz = Designer {
+            req: &r,
+            settings: self.settings,
+            ev: self.ev,
+        };
+        let best = dz.run().ok()?.best;
+        let e = self
+            .ev
+            .eval_exact(&chain::ship_input(best.ship(), self.settings))?;
+        Some((best, e))
+    }
+
     fn upper_bound(&self, c: &ChainCand, ppc: Option<u32>) -> f64 {
         let ship = chain::ship_input(c.ship(), self.settings);
         let per_pallet =
             crate::pallet::upper_bound(&ship, &self.ev.params) as f64 * ship.units as f64;
         match ppc {
+            // the base pallet does not fit the container: its count says nothing about a variant
+            Some(0) => f64::INFINITY,
             Some(n) => {
                 let o = self.ev.params.overhang;
                 // tiers or a smaller overhanging footprint could fit more pallets
@@ -106,7 +136,7 @@ impl Ctx<'_> {
                 } else {
                     1.0
                 };
-                per_pallet * (n.max(1) as f64) * slack
+                per_pallet * n as f64 * slack
             }
             None => per_pallet,
         }
@@ -214,12 +244,13 @@ fn push_breaks(
 
 /// What the main result shows, so suggestion texts start from the same numbers.
 pub struct BaseView<'a> {
+    /// The recommended pallet (`solve()`'s first option); with a container its count via pallets
+    /// is derived from it the same way as for the variants.
     pub pallet: &'a PalletSolution,
-    /// Units per container via pallets, when a container was given.
-    pub units_container: Option<u64>,
 }
 
-/// Run the search. `base` is the chain of the main result (its designs are kept fixed).
+/// Run the search. `base` is the chain of the main result; its designs are kept fixed while
+/// searching, and the candidates that make the Pareto front are re-solved from scratch.
 pub fn run(
     req: &SolveRequest,
     settings: &Settings,
@@ -260,17 +291,18 @@ pub fn run(
     let Some(base_eval) = ctx.eval(base) else {
         return (vec![], msgs);
     };
-    let metric_name = if base_eval.units_container.is_some() {
+    // shown "before" = the main result, in the same metric as every "after" (0 per container
+    // when the recommended pallet does not fit the container)
+    let base_exact = ev.eval_solution(view.pallet);
+    let metric_name = if base_exact.units_container.is_some() {
         "unitsPerContainer"
     } else {
         "unitsPerPallet"
     };
-    // shown "before" = the main result; a variant must beat both that and the quick base value
-    let before = match view.units_container {
-        Some(u) if base_eval.units_container.is_some() => u as f64,
-        _ => view.pallet.units as f64,
-    };
+    let before = base_exact.metric;
+    // a variant must beat both that and the quick base value to be a candidate
     let floor = before.max(base_eval.metric);
+    let out_of_time = AtomicBool::new(false);
     let mut all: Vec<Suggestion> = Vec::new();
 
     for level in levels {
@@ -344,13 +376,17 @@ pub fn run(
                             let len = p.pallet.length + 2.0 * p.overhang.length;
                             let wid = p.pallet.width + 2.0 * p.overhang.width;
                             let hload = p.max_height - p.pallet.height;
+                            // on the floor the layer solver grows every box and the carrier by
+                            // the gap: p*(s+g) + q*(u+g) = L + g; the stack height has no gap
+                            let g = p.gap.max(0.0);
                             let others: Vec<f64> = (0..3)
                                 .filter(|i| *i != j)
                                 .map(|i| s_base[i] + bulge)
                                 .collect();
-                            for c in [len, wid, hload] {
+                            for (c, g) in [(len, g), (wid, g), (hload, 0.0)] {
+                                let (c, s0, lo, hi) = (c + g, s0 + g, lo + g, hi + g);
                                 for u in &others {
-                                    push_breaks(&mut raw, c, *u, s0, m, lo, hi, 4000);
+                                    push_breaks(&mut raw, c, *u + g, s0, m, lo, hi, 4000);
                                 }
                                 push_breaks(&mut raw, c, s0, s0, m, lo, hi, 4000);
                             }
@@ -460,55 +496,83 @@ pub fn run(
 
         let ppc = base_eval.pallets_container;
         // Evaluate in chunks of increasing change; a variant whose upper bound cannot beat the
-        // best result of a smaller change is dominated and skipped (Pareto pruning).
-        let mut results: Vec<(Dims, ChainCand, Eval)> = Vec::new();
+        // best result of a smaller change is dominated and skipped (Pareto pruning). The time
+        // budget is checked per variant: one variant can need several new layer solves.
+        let mut results: Vec<(Dims, f64)> = Vec::new();
         let mut best_so_far = floor;
         for chunk in variants.chunks(96) {
-            if crate::elapsed(started) > TIME_BUDGET {
-                msgs.push(msg(
-                    "warning",
-                    "suggestTimeLimit",
-                    "Maatvoorstellen: tijdslimiet bereikt, niet alle varianten doorgerekend.",
-                ));
+            if out_of_time.load(Relaxed) || crate::elapsed(started) > TIME_BUDGET {
+                out_of_time.store(true, Relaxed);
                 break;
             }
             let threshold = best_so_far;
-            let res: Vec<Option<(Dims, ChainCand, Eval)>> = chunk
+            let res: Vec<Option<(Dims, f64)>> = chunk
                 .par_iter()
                 .map(|dv| {
+                    if crate::elapsed(started) > TIME_BUDGET {
+                        out_of_time.store(true, Relaxed);
+                        return None;
+                    }
                     let nd = Dims::new(a0[0] + dv[0], a0[1] + dv[1], a0[2] + dv[2]);
                     let c = ctx.rebuild(level, nd)?;
                     if ctx.upper_bound(&c, ppc) <= threshold + 0.5 {
                         return None;
                     }
                     let e = ctx.eval(&c)?;
-                    (e.metric > floor + 0.5).then_some((nd, c, e))
+                    (e.metric > floor + 0.5).then_some((nd, e.metric))
                 })
                 .collect();
             for r in res.into_iter().flatten() {
-                best_so_far = best_so_far.max(r.2.metric);
+                best_so_far = best_so_far.max(r.1);
                 results.push(r);
             }
         }
 
-        // Pareto: for each gain level the smallest change
-        let mut found: Vec<(f64, Dims, ChainCand, Eval)> = results
+        // Pareto: for each gain level the smallest change. The quick values above (frozen
+        // designs, pallet ranking without stability) only propose candidates: in order of
+        // change, each candidate that could still raise the front is re-solved the way solve()
+        // would after the change, and only that outcome is reported.
+        let mut found: Vec<(f64, Dims, f64)> = results
             .into_iter()
-            .map(|(nd, c, e)| {
+            .map(|(nd, m)| {
                 let ch = (nd.length - d0.length).abs()
                     + (nd.width - d0.width).abs()
                     + (nd.height - d0.height).abs();
-                (ch, nd, c, e)
+                (ch, nd, m)
             })
             .collect();
-        found.sort_by(|a, b| a.0.total_cmp(&b.0).then(b.3.metric.total_cmp(&a.3.metric)));
+        found.sort_by(|a, b| a.0.total_cmp(&b.0).then(b.2.total_cmp(&a.2)));
         let mut front: Vec<(f64, Dims, ChainCand, Eval)> = Vec::new();
-        let mut best = floor;
-        for f in found {
-            if f.3.metric > best + 0.5 {
-                best = f.3.metric;
-                front.push(f);
+        let mut best = before;
+        let (mut next, mut checked) = (0, 0);
+        while next < found.len() && checked < MAX_EXACT {
+            if checked > 0 && crate::elapsed(started) > TIME_BUDGET {
+                out_of_time.store(true, Relaxed);
+                break;
             }
+            let batch: Vec<usize> = (next..found.len())
+                .filter(|i| found[*i].2 > best + 0.5)
+                .take(EXACT_BATCH.min(MAX_EXACT - checked))
+                .collect();
+            let Some(&last) = batch.last() else {
+                break;
+            };
+            let res: Vec<Option<(ChainCand, Eval)>> = batch
+                .par_iter()
+                .map(|i| ctx.exact(level, found[*i].1))
+                .collect();
+            for (i, r) in batch.iter().zip(res) {
+                if let Some((c, e)) = r.filter(|r| r.1.metric > best + 0.5) {
+                    best = e.metric;
+                    // the same change for more: the earlier entry is dominated
+                    if front.last().is_some_and(|f| f.0 >= found[*i].0 - 1e-9) {
+                        front.pop();
+                    }
+                    front.push((found[*i].0, found[*i].1, c, e));
+                }
+            }
+            checked += batch.len();
+            next = last + 1;
         }
         for (ch, nd, c, e) in front {
             all.push(make_suggestion(
@@ -518,7 +582,7 @@ pub fn run(
                 ch,
                 metric_name,
                 before,
-                &base_eval,
+                &base_exact,
                 view,
                 base,
                 &c,
@@ -526,6 +590,13 @@ pub fn run(
                 ev,
             ));
         }
+    }
+    if out_of_time.load(Relaxed) {
+        msgs.push(msg(
+            "warning",
+            "suggestTimeLimit",
+            "Maatvoorstellen: tijdslimiet bereikt, niet alle varianten doorgerekend.",
+        ));
     }
 
     // keep the smallest changes plus the biggest win
@@ -576,7 +647,13 @@ fn make_suggestion(
     ev: &Evaluator,
 ) -> Suggestion {
     let after = e.metric;
-    let gain = pct(after - before, before);
+    // before = 0 only per container: the recommended pallet does not fit it, the variant's does
+    let now_fits = before <= 0.0;
+    let gain = if now_fits {
+        100.0
+    } else {
+        pct(after - before, before)
+    };
     let fa = from.as_array();
     let ta = to.as_array();
     let mut parts_nl = Vec::new();
@@ -678,26 +755,47 @@ fn make_suggestion(
     } else {
         "per pallet"
     };
-    let text = format!(
-        "{}: {} → {} → +{}% {} ({} → {} st.)",
-        level_title_nl(level),
-        parts_nl.join(" en "),
-        eff_nl,
-        nl_num(r1(gain)),
-        per_nl,
-        nl_int(before as u64),
-        nl_int(after as u64)
-    );
-    let text_en = format!(
-        "{}: {} → {} → +{}% {} ({} → {} units)",
-        level_title_en(level),
-        parts_en.join(" and "),
-        eff_en,
-        en_num(r1(gain)),
-        per_nl,
-        en_int(before as u64),
-        en_int(after as u64)
-    );
+    let (text, text_en) = if now_fits {
+        // no percentage from zero: say what changes
+        let pa = e.pallets_container.unwrap_or(0);
+        (
+            format!(
+                "{}: {} → de pallet past nu in de container ({pa} pallets) → {} st. per container (was 0)",
+                level_title_nl(level),
+                parts_nl.join(" en "),
+                nl_int(after as u64)
+            ),
+            format!(
+                "{}: {} → the pallet now fits in the container ({pa} pallets) → {} units per container (was 0)",
+                level_title_en(level),
+                parts_en.join(" and "),
+                en_int(after as u64)
+            ),
+        )
+    } else {
+        (
+            format!(
+                "{}: {} → {} → +{}% {} ({} → {} st.)",
+                level_title_nl(level),
+                parts_nl.join(" en "),
+                eff_nl,
+                nl_num(r1(gain)),
+                per_nl,
+                nl_int(before as u64),
+                nl_int(after as u64)
+            ),
+            format!(
+                "{}: {} → {} → +{}% {} ({} → {} units)",
+                level_title_en(level),
+                parts_en.join(" and "),
+                eff_en,
+                en_num(r1(gain)),
+                per_nl,
+                en_int(before as u64),
+                en_int(after as u64)
+            ),
+        )
+    };
     let detail = if ship_lvl == Level::Product {
         format!(
             "{} per pallet, {} st/pallet",

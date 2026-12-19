@@ -6,7 +6,9 @@
 //! * first-order non-guillotine **5-block** patterns on top of the DP table (for layers up to
 //!   ~250 boxes);
 //! * for many tiny items (raster points explode) a graceful fallback: a coarse raster DP plus an
-//!   exact three-stage *slab -> row -> box* knapsack. A layer solve stays in the low milliseconds.
+//!   exact three-stage *slab -> row -> box* knapsack. The coarse DP is held to the same work
+//!   budget as the exact one (thinned when one side is tiny, e.g. a sheet on its edge), so a
+//!   layer solve stays in the milliseconds.
 //!
 //! A gap between boxes is handled with the usual trick: every box and the carrier grow by `gap`.
 //! Placements are lower-left corners relative to the carrier origin, normalised so that the
@@ -297,10 +299,19 @@ fn raster_max_le(t: f64, a: f64, b: f64) -> f64 {
     best
 }
 
-/// Coarse raster: exact small values plus `n` snapped values over the full range.
-fn raster_coarse(limit: f64, a: f64, b: f64, n: usize) -> Vec<f64> {
-    let cap = (2.0 * a.max(b) + a.min(b)).min(limit);
+/// Coarse raster: exact small values (at most `max_exact` of them) plus `n` snapped values over
+/// the full range. Any subset of raster points that contains 0 gives valid patterns.
+fn raster_coarse(limit: f64, a: f64, b: f64, n: usize, max_exact: usize) -> Vec<f64> {
+    let (big, small) = if a >= b { (a, b) } else { (b, a) };
+    let cap = (2.0 * big + small).min(limit);
     let mut v = raster_full(cap, a, b, 4000).unwrap_or_else(|| vec![0.0]);
+    if v.len() > max_exact {
+        // an even selection (from 0) plus the multiples of the larger side, the natural cuts
+        let step = v.len().div_ceil(max_exact.saturating_sub(2).max(1));
+        let mut t: Vec<f64> = v.iter().step_by(step).copied().collect();
+        t.extend([big, 2.0 * big].into_iter().filter(|x| *x <= cap + EPS));
+        v = t;
+    }
     for k in 1..=n {
         let t = limit * k as f64 / n as f64;
         v.push(raster_max_le(t, a, b));
@@ -545,8 +556,33 @@ fn general(g: &Geo, l: f64, w: f64, ub: u64, try_five: bool) -> Option<Layout> {
         }
     }
     // Fallback for dense rasters: coarse DP and exact 3-stage slabs, keep the better one.
-    let xs = raster_coarse(l, g.ea, g.eb, NMAX_COARSE);
-    let ys = raster_coarse(w, g.ea, g.eb, NMAX_COARSE);
+    let rasters = |max_exact: usize| {
+        (
+            raster_coarse(l, g.ea, g.eb, NMAX_COARSE, max_exact),
+            raster_coarse(w, g.ea, g.eb, NMAX_COARSE, max_exact),
+        )
+    };
+    let work = |xs: &[f64], ys: &[f64]| {
+        let (nx, ny) = (xs.len() as f64, ys.len() as f64);
+        nx * ny * (nx + ny) / 2.0
+    };
+    let (mut xs, mut ys) = rasters(usize::MAX);
+    if work(&xs, &ys) > DP_BUDGET {
+        // one tiny side (e.g. a sheet standing on its edge) gives thousands of exact small
+        // values: keep as many as the work budget of the exact DP allows (at most 4 values
+        // each always fit: 4 + 2 + NMAX_COARSE points per axis)
+        let (mut lo, mut hi) = (4, xs.len().max(ys.len()));
+        while lo < hi {
+            let mid = (lo + hi).div_ceil(2);
+            let (x, y) = rasters(mid);
+            if work(&x, &y) <= DP_BUDGET {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        (xs, ys) = rasters(lo);
+    }
     let dp = Dp::build(&xs, &ys, *g);
     let mut best = dp.layout(xs.len() - 1, ys.len() - 1);
     for cand in [slabs(g, l, w, false), slabs(g, w, l, true)]
@@ -750,5 +786,41 @@ mod tests {
         let ub = area_bound(s.len, s.wid, s.a, s.b);
         assert!(l.count as f64 >= 0.97 * ub as f64, "{} vs {}", l.count, ub);
         assert!(t.elapsed().as_millis() < 2000);
+    }
+
+    #[test]
+    fn coarse_raster_respects_the_work_budget() {
+        // review E8: one tiny side (a 0.7 mm sheet on its edge) kept every exact raster point up
+        // to 2a + b (thousands per axis) and the coarse DP ran without a budget: 2.4 s per layer
+        let full = raster_coarse(1200.0, 543.0, 0.7, NMAX_COARSE, usize::MAX);
+        assert!(full.len() > 1500, "{}", full.len());
+        let thin = raster_coarse(1200.0, 543.0, 0.7, NMAX_COARSE, 50);
+        assert!(thin.len() <= 50 + NMAX_COARSE, "{}", thin.len());
+        assert_eq!(thin[0], 0.0);
+        assert!(thin.windows(2).all(|w| w[0] < w[1]));
+        // every point is still a raster point (i * a + j * b), so cuts stay valid
+        for x in &thin {
+            let ok = (0..=2).any(|i| {
+                let r = x - i as f64 * 543.0;
+                r > -EPS && ((r / 0.7).round() * 0.7 - r).abs() < 1e-6
+            });
+            assert!(ok, "{x} is not a raster point");
+        }
+        assert!(thin.contains(&543.0));
+        for (len, wid, a, b) in [
+            (1200.0, 800.0, 543.0, 0.7),
+            (12032.0, 2352.0, 543.0, 0.7),
+            (1200.0, 800.0, 297.0, 1.5),
+        ] {
+            let t = std::time::Instant::now();
+            let s = spec(len, wid, a, b);
+            let l = best(&s);
+            let ub = area_bound(len, wid, a, b);
+            assert!(l.count as f64 >= 0.9 * ub as f64, "{} vs {ub}", l.count);
+            if !cfg!(debug_assertions) {
+                let ms = t.elapsed().as_millis();
+                assert!(ms < 500, "{len}x{wid} {a}x{b}: {ms} ms");
+            }
+        }
     }
 }

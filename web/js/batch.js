@@ -6,7 +6,9 @@ import { $, el, esc, fmtNum, fmtMs, fmtPct, download } from './util.js';
 import { t } from './i18n.js';
 import { patternSvg } from './svg.js';
 
-const TEMPLATE = 'naam;sku;lengte;breedte;hoogte;gewicht;aantal;omdoos\nKnuffel beer;RT-1001;385;285;230;6,4;1200;\nPuzzel 1000;RT-2040;310;230;240;7,1;800;\nSpeelgoedauto;RT-3300;140;55;75;0,18;24000;24\n';
+// One row = one product that is stacked as it is (the server import reads no packaging columns, the
+// mock follows it), so the template has no case/outer column.
+const TEMPLATE = 'naam;sku;lengte;breedte;hoogte;gewicht;aantal\nKnuffel beer;RT-1001;385;285;230;6,4;1200\nPuzzel 1000;RT-2040;310;230;240;7,1;800\nSpeelgoedauto;RT-3300;140;55;75;0,18;24000\n';
 
 let last = null;
 
@@ -28,17 +30,40 @@ async function run(f, onOpenDesign) {
   const status = $('#batchStatus');
   status.textContent = t('batchRunning', { n: '…' });
   $('#batchTable').textContent = '';
+  renderIssues();
   try {
     const r = await api.batch(f, batchDefaults());
     last = r;
+    const errors = r.errors || [], warnings = r.warnings || [];
     status.textContent = '';
     status.append(el('span', { text: t('batchDone', { n: fmtNum(r.results.length), ms: fmtMs(r.ms) }) }));
+    if (errors.length) status.append(el('span.batch-warn', { text: t('batchSkipped', { n: fmtNum(errors.length) }) }));
+    else if (warnings.length) status.append(el('span.batch-warn', { text: t('batchWarnings', { n: fmtNum(warnings.length) }) }));
     if (r.downloadUrl) status.append(el('a.btn.primary.small', { href: r.downloadUrl, download: '', text: t('batchDownload') }));
     else status.append(el('button.btn.primary.small', { text: t('batchDownload'), onclick: () => download(`stackbuilder-batch.csv`, '\ufeff' + toCsv(r.results), 'text/csv') }));
+    renderIssues(errors, warnings);
     renderTable(r.results, r.requests, onOpenDesign);
   } catch (e) {
-    status.textContent = e.code === 'xlsxMock' ? t('batchXlsxMock') : t('batchErr', { err: e.message });
+    status.textContent = e.code === 'xlsxMock' ? t('batchXlsxMock') : t('batchErr', { err: e.code === 'timeout' ? t('errTimeout') : e.message });
   }
+}
+
+/** Rows the import skipped (with the reason) and import warnings, between the status line and the table. */
+function renderIssues(errors = [], warnings = []) {
+  let box = $('#batchIssues');
+  if (!box) {
+    box = el('div.batch-issues#batchIssues', { role: 'status' });
+    $('#batchStatus').after(box);
+  }
+  box.textContent = '';
+  const lines = [
+    ...errors.map((e) => ({ cls: 'err', text: t('batchRow', { row: e.row, msg: e.message }) })),
+    ...warnings.map((w) => ({ cls: 'warn', text: String(w) })),
+  ];
+  box.hidden = !lines.length;
+  const MAX = 50;
+  if (lines.length) box.append(el('ul', null, lines.slice(0, MAX).map((l) => el('li.' + l.cls, { text: l.text }))));
+  if (lines.length > MAX) box.append(el('div', { text: `+ ${fmtNum(lines.length - MAX)}` }));
 }
 
 function renderTable(results, reqs, onOpenDesign) {

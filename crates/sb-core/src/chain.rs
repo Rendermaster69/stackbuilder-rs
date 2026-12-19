@@ -27,6 +27,9 @@ pub const MAX_CASE_SIDE: f64 = 800.0;
 pub const MAX_CASE_ASPECT: f64 = 4.0;
 /// Auto count limit for an inner box that goes into an outer case.
 pub const MAX_AUTO_INNER: u32 = 24;
+/// Most children per case (explicit counts are clamped to it, an automatic count above it is
+/// refused).
+pub const MAX_CASE_COUNT: u32 = 100_000;
 /// Product weight estimate when none is given (kg per dm3).
 pub const DENSITY_KG_DM3: f64 = 0.15;
 
@@ -42,6 +45,7 @@ pub struct Design {
 pub struct Unit {
     pub info: LevelInfo,
     /// How this unit may be placed (inside the parent case, or on the pallet when shipping).
+    /// For a blister or case this already includes the product's restriction (see [`carried`]).
     pub orientations: Orientations,
     pub board: Option<Board>,
     /// Product volume inside one unit (mm3).
@@ -103,6 +107,62 @@ impl Evaluator<'_> {
             units_container: uc,
             metric,
         })
+    }
+
+    /// What `solve()` reports for this shipping case: the first option of the full pallet ranking
+    /// (which, unlike [`pallet::quick`], weighs stability), with the container count computed
+    /// the way `container::via_pallets` does it. Slower than [`Self::eval`].
+    pub fn eval_exact(&self, ship: &CaseInput) -> Option<Eval> {
+        let sol = pallet::solve(ship, &self.params, self.cache)
+            .into_iter()
+            .next()?;
+        Some(self.eval_solution(&sol))
+    }
+
+    /// The evaluation of a solved pallet (the main result's or [`Self::eval_exact`]'s).
+    pub fn eval_solution(&self, sol: &PalletSolution) -> Eval {
+        let (pc, uc) = match &self.container {
+            Some(c) => {
+                // same footprint, height and weight as `container::via_pallets`
+                let fx = sol.pallet.length.max(sol.load_dims.length);
+                let fy = sol.pallet.width.max(sol.load_dims.width);
+                match container::pallet_fit(
+                    fx,
+                    fy,
+                    sol.total_height,
+                    sol.total_weight,
+                    c,
+                    &self.margins,
+                    self.stackable,
+                    self.cache,
+                ) {
+                    Some((f, _)) => (Some(f.count), Some(f.count as u64 * sol.units)),
+                    None => (Some(0), Some(0)),
+                }
+            }
+            None => (None, None),
+        };
+        let per_layer = sol
+            .stack
+            .first()
+            .and_then(|l| sol.patterns.get(l.pattern as usize))
+            .map(|p| p.count)
+            .unwrap_or(0);
+        Eval {
+            quick: pallet::Quick {
+                count: sol.count,
+                layers: sol.layers,
+                per_layer,
+                ti_hi: sol.ti_hi.clone(),
+                load_height: sol.load_dims.height,
+                load_xy: [sol.load_dims.length, sol.load_dims.width],
+                load_weight: sol.load_weight,
+            },
+            units_pallet: sol.units,
+            pallets_container: pc,
+            units_container: uc,
+            metric: uc.map(|u| u as f64).unwrap_or(sol.units as f64),
+        }
     }
 }
 
@@ -174,6 +234,22 @@ pub fn level_en(l: Level) -> &'static str {
         Level::Pallet => "pallet",
         Level::Container => "container",
     }
+}
+
+/// The orientations a parent may take so that its content keeps an allowed axis up: with the child
+/// placed as `o` inside the parent, parent axis A may point up only when the child axis that lies
+/// along A may. Applied level by level, an upright product keeps every case around it upright
+/// (and a product that may also lie on its side lets the case lie on the matching side).
+pub fn carried(child: Orientations, o: Orient) -> Orientations {
+    // the same axis mapping as `Orient::placed`
+    let (i, j) = match o.vertical {
+        Axis::Length => (1, 2),
+        Axis::Width => (0, 2),
+        Axis::Height => (0, 1),
+    };
+    let (x, y) = if o.swapped { (j, i) } else { (i, j) };
+    let c = child.0;
+    Orientations([c[x], c[y], c[o.vertical.index()]])
 }
 
 /// The shipping case as the pallet solver sees it (bulge added, upright rule applied).
@@ -342,7 +418,9 @@ pub fn blister_unit(
             shape: b.shape,
             designed,
         },
-        orientations: Orientations::ALL,
+        // the product lies in the blister with its own axes along the blister's (see the derived
+        // dims above), so the blister may only be placed the ways the product may
+        orientations: carried(product.orientations, Orient::UPRIGHT),
         board: None,
         product_volume: pvol,
     })
@@ -411,6 +489,38 @@ pub fn rsc_board_m2(d: Dims) -> f64 {
     (2.0 * d.length + 2.0 * d.width + 35.0) * (d.width + d.height) / 1e6
 }
 
+/// How a case holding `child` placed as `o` may be placed itself: the case's own setting, narrowed
+/// to what keeps the content right side up.
+fn case_orientations(child: &Unit, cfg: &CaseCfg, o: Orient) -> Orientations {
+    let c = carried(child.orientations, o);
+    let both = cfg.orientations.intersect(c);
+    // (empty only in the "does not fit" fallbacks, which already warn; the content wins)
+    if both.any() { both } else { c }
+}
+
+/// The placements of `child` inside a case. Normally the orientations the child allows (the case
+/// then stands upright); when the case itself may not stand upright, every placement that still
+/// leaves the case a way to be placed with the content right side up.
+fn child_orients(child: &Unit, cfg: &CaseCfg) -> Vec<Orient> {
+    let mut v = Vec::new();
+    for vertical in Axis::ALL {
+        for swapped in [false, true] {
+            let o = Orient { vertical, swapped };
+            let ok = if cfg.orientations.allows(Axis::Height) {
+                child.orientations.allows(vertical)
+            } else {
+                cfg.orientations
+                    .intersect(carried(child.orientations, o))
+                    .any()
+            };
+            if ok {
+                v.push(o);
+            }
+        }
+    }
+    v
+}
+
 fn case_unit(
     child: &Unit,
     cfg: &CaseCfg,
@@ -424,6 +534,11 @@ fn case_unit(
     let tare = cfg.tare.unwrap_or(board * cfg.grammage);
     let weight = child.info.weight * n as f64 + tare;
     let pvol = child.product_volume * n as f64;
+    let orientations = case_orientations(
+        child,
+        cfg,
+        grid.map(|g| g.orient).unwrap_or(Orient::UPRIGHT),
+    );
     Unit {
         info: LevelInfo {
             level: cfg.level,
@@ -447,7 +562,7 @@ fn case_unit(
             shape: Shape::Box,
             designed,
         },
-        orientations: cfg.orientations,
+        orientations,
         board: Some(Board {
             t: cfg.wall.max(0.1),
             ect: cfg.ect,
@@ -498,7 +613,7 @@ fn factor3(n: u32) -> Vec<[u32; 3]> {
 
 fn counts_of(spec: &CountSpec) -> (Vec<u32>, bool) {
     match spec {
-        CountSpec::Fixed(n) => (vec![(*n).clamp(1, 100_000)], false),
+        CountSpec::Fixed(n) => (vec![(*n).clamp(1, MAX_CASE_COUNT)], false),
         CountSpec::Range { min, max } => {
             let lo = (*min).max(1);
             let hi = (*max).clamp(lo, lo.saturating_add(499));
@@ -508,7 +623,7 @@ fn counts_of(spec: &CountSpec) -> (Vec<u32>, bool) {
             let mut v: Vec<u32> = v
                 .iter()
                 .copied()
-                .filter(|n| *n >= 1 && *n <= 100_000)
+                .filter(|n| *n >= 1 && *n <= MAX_CASE_COUNT)
                 .take(500)
                 .collect();
             v.sort_unstable();
@@ -523,13 +638,6 @@ fn counts_of(spec: &CountSpec) -> (Vec<u32>, bool) {
     }
 }
 
-fn child_axes(child: &Unit) -> Vec<Axis> {
-    Axis::ALL
-        .into_iter()
-        .filter(|a| child.orientations.allows(*a))
-        .collect()
-}
-
 /// A designed case a warehouse can handle: <= 25 kg, <= 800 mm per side, not a stick
 /// (longest side <= 4x the shortest).
 fn reasonable(u: &Unit) -> bool {
@@ -537,6 +645,35 @@ fn reasonable(u: &Unit) -> bool {
     let max = e.length.max(e.width).max(e.height);
     let min = e.length.min(e.width).min(e.height);
     u.info.weight <= MAX_CASE_KG && max <= MAX_CASE_SIDE && max <= MAX_CASE_ASPECT * min
+}
+
+/// Identity of a designed case for deduplication: count, external size and allowed vertical axes,
+/// the same for every rotation of the same box (dims and mask permuted together, smallest wins).
+fn design_key(u: &Unit, g: [u32; 3]) -> [i64; 4] {
+    const PERMS: [[usize; 3]; 6] = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    let d = u.info.dims.as_array();
+    let m = u.orientations.0;
+    let n = g[0] as i64 * g[1] as i64 * g[2] as i64;
+    PERMS
+        .iter()
+        .map(|p| {
+            let mask = m[p[0]] as i64 | (m[p[1]] as i64) << 1 | (m[p[2]] as i64) << 2;
+            [
+                crate::util::key(d[p[0]]),
+                crate::util::key(d[p[1]]),
+                crate::util::key(d[p[2]]),
+                n * 8 + mask,
+            ]
+        })
+        .min()
+        .unwrap_or_default()
 }
 
 /// All design candidates for a designed case (deduplicated by external size). The bool is false
@@ -551,31 +688,23 @@ fn design_candidates(child: &Unit, cfg: &CaseCfg, has_parent: bool) -> (Vec<(Des
         Some(g) if g.iter().all(|x| *x >= 1) => vec![g],
         _ => counts.iter().flat_map(|n| factor3(*n)).collect(),
     };
+    // A case that may stand upright gets its content in the child's own orientations, unswapped
+    // (the grid permutations cover the swap); otherwise the swap decides which side the case can
+    // lie on, so both are tried.
+    let orients: Vec<Orient> = child_orients(child, cfg)
+        .into_iter()
+        .filter(|o| !o.swapped || !cfg.orientations.allows(Axis::Height))
+        .collect();
     let mut all: Vec<(Design, Unit)> = Vec::new();
     let mut seen: Vec<[i64; 4]> = Vec::new();
     for g in grids {
-        for v in child_axes(child) {
+        for o in &orients {
             let d = Design {
                 grid: g,
-                orient: Orient {
-                    vertical: v,
-                    swapped: false,
-                },
+                orient: *o,
             };
             let u = designed_case(child, cfg, d);
-            let e = u.info.dims;
-            let mut k3 = [e.length, e.width, e.height];
-            if cfg.orientations == Orientations::ALL {
-                k3.sort_by(f64::total_cmp);
-            } else if k3[0] > k3[1] {
-                k3.swap(0, 1);
-            }
-            let key = [
-                crate::util::key(k3[0]),
-                crate::util::key(k3[1]),
-                crate::util::key(k3[2]),
-                (g[0] * g[1] * g[2]) as i64,
-            ];
+            let key = design_key(&u, g);
             if seen.contains(&key) {
                 continue;
             }
@@ -627,16 +756,7 @@ fn fixed_case(
         return Err(format!("{}: de wanden zijn dikker dan de doos.", cfg.name));
     }
     let clr = cfg.clearance;
-    let axes = child_axes(child);
-    let orients: Vec<Orient> = axes
-        .iter()
-        .flat_map(|v| {
-            [false, true].map(|s| Orient {
-                vertical: *v,
-                swapped: s,
-            })
-        })
-        .collect();
+    let orients = child_orients(child, cfg);
     let (counts, auto) = counts_of(&cfg.spec.count);
     let fixed_count = matches!(cfg.spec.count, CountSpec::Fixed(_));
 
@@ -666,89 +786,98 @@ fn fixed_case(
         best
     };
 
-    let chosen: Option<Design> =
-        if let Some(g) = cfg.spec.grid.filter(|g| g.iter().all(|x| *x >= 1)) {
-            let n = g[0] * g[1] * g[2];
-            best_for(n).map(|x| x.0).or_else(|| {
-                msgs.push(msg(
-                    "warning",
-                    "caseDoesNotFit",
-                    format!(
-                        "{}: het opgegeven raster {}x{}x{} past niet.",
-                        cfg.name, g[0], g[1], g[2]
-                    ),
-                ));
-                Some(Design {
-                    grid: g,
-                    orient: Orient {
-                        vertical: axes.first().copied().unwrap_or(Axis::Height),
-                        swapped: false,
-                    },
-                })
+    let chosen: Option<Design> = if let Some(g) =
+        cfg.spec.grid.filter(|g| g.iter().all(|x| *x >= 1))
+    {
+        let n = g[0] * g[1] * g[2];
+        best_for(n).map(|x| x.0).or_else(|| {
+            msgs.push(msg(
+                "warning",
+                "caseDoesNotFit",
+                format!(
+                    "{}: het opgegeven raster {}x{}x{} past niet.",
+                    cfg.name, g[0], g[1], g[2]
+                ),
+            ));
+            Some(Design {
+                grid: g,
+                orient: orients.first().copied().unwrap_or(Orient::UPRIGHT),
             })
-        } else if fixed_count {
-            let n = counts[0];
-            best_for(n).map(|x| x.0).or_else(|| {
-                msgs.push(msg(
-                    "warning",
-                    "caseDoesNotFit",
-                    format!(
-                        "{}: {n} stuks passen niet in {}x{}x{} mm.",
-                        cfg.name, ext.length, ext.width, ext.height
-                    ),
-                ));
-                // closest arrangement (least overflow) so the chain can still be shown
-                let mut best: Option<(Design, f64)> = None;
-                for g in factor3(n) {
-                    for o in &orients {
-                        let cp = o.placed(child.info.dims);
-                        let over = (g[0] as f64 * cp.length + clr - internal.length).max(0.0)
-                            + (g[1] as f64 * cp.width + clr - internal.width).max(0.0)
-                            + (g[2] as f64 * cp.height + clr - internal.height).max(0.0);
-                        if best.is_none_or(|b| over < b.1) {
-                            best = Some((
-                                Design {
-                                    grid: g,
-                                    orient: *o,
-                                },
-                                over,
-                            ));
-                        }
+        })
+    } else if fixed_count {
+        let n = counts[0];
+        best_for(n).map(|x| x.0).or_else(|| {
+            msgs.push(msg(
+                "warning",
+                "caseDoesNotFit",
+                format!(
+                    "{}: {n} stuks passen niet in {}x{}x{} mm.",
+                    cfg.name, ext.length, ext.width, ext.height
+                ),
+            ));
+            // closest arrangement (least overflow) so the chain can still be shown
+            let mut best: Option<(Design, f64)> = None;
+            for g in factor3(n) {
+                for o in &orients {
+                    let cp = o.placed(child.info.dims);
+                    let over = (g[0] as f64 * cp.length + clr - internal.length).max(0.0)
+                        + (g[1] as f64 * cp.width + clr - internal.width).max(0.0)
+                        + (g[2] as f64 * cp.height + clr - internal.height).max(0.0);
+                    if best.is_none_or(|b| over < b.1) {
+                        best = Some((
+                            Design {
+                                grid: g,
+                                orient: *o,
+                            },
+                            over,
+                        ));
                     }
-                }
-                best.map(|b| b.0)
-            })
-        } else if auto {
-            // max that fits, any count
-            let mut best: Option<(Design, u32, f64)> = None;
-            for o in &orients {
-                let cp = o.placed(child.info.dims);
-                let g = [
-                    fit(internal.length - clr + 1e-6, cp.length),
-                    fit(internal.width - clr + 1e-6, cp.width),
-                    fit(internal.height - clr + 1e-6, cp.height),
-                ];
-                let n = g[0].saturating_mul(g[1]).saturating_mul(g[2]);
-                if n == 0 {
-                    continue;
-                }
-                let sl = fits_grid(cp, g, internal, clr).unwrap_or(f64::INFINITY);
-                if best.is_none_or(|b| n > b.1 || (n == b.1 && sl < b.2)) {
-                    best = Some((
-                        Design {
-                            grid: g,
-                            orient: *o,
-                        },
-                        n,
-                        sl,
-                    ));
                 }
             }
             best.map(|b| b.0)
-        } else {
-            // range / list: the largest allowed count that fits
-            counts.iter().rev().find_map(|n| best_for(*n).map(|x| x.0))
-        };
+        })
+    } else if auto {
+        // max that fits, any count (u64: each axis alone can be in the thousands)
+        let mut best: Option<(Design, u64, f64)> = None;
+        for o in &orients {
+            let cp = o.placed(child.info.dims);
+            let g = [
+                fit(internal.length - clr + 1e-6, cp.length),
+                fit(internal.width - clr + 1e-6, cp.width),
+                fit(internal.height - clr + 1e-6, cp.height),
+            ];
+            let n = g[0] as u64 * g[1] as u64 * g[2] as u64;
+            if n == 0 {
+                continue;
+            }
+            let sl = fits_grid(cp, g, internal, clr).unwrap_or(f64::INFINITY);
+            if best.is_none_or(|b| n > b.1 || (n == b.1 && sl < b.2)) {
+                best = Some((
+                    Design {
+                        grid: g,
+                        orient: *o,
+                    },
+                    n,
+                    sl,
+                ));
+            }
+        }
+        if let Some((_, n, _)) = best.filter(|b| b.1 > MAX_CASE_COUNT as u64) {
+            return Err(format!(
+                "{}: er passen {} stuks in {}x{}x{} mm, meer dan de {} per doos die de motor aankan; geef een aantal op.",
+                cfg.name,
+                crate::util::nl_int(n),
+                nl_num(ext.length),
+                nl_num(ext.width),
+                nl_num(ext.height),
+                crate::util::nl_int(MAX_CASE_COUNT as u64)
+            ));
+        }
+        best.map(|b| b.0)
+    } else {
+        // range / list: the largest allowed count that fits
+        counts.iter().rev().find_map(|n| best_for(*n).map(|x| x.0))
+    };
     let Some(d) = chosen else {
         msgs.push(msg(
             "warning",
@@ -775,15 +904,10 @@ fn fixed_case(
         orient: d.orient,
         child_placed: cp,
     };
-    Ok(case_unit(
-        child,
-        cfg,
-        ext,
-        internal,
-        d.grid[0] * d.grid[1] * d.grid[2],
-        Some(g),
-        false,
-    ))
+    // (an explicit grid is at most 1000 per axis, an automatic count at most MAX_CASE_COUNT)
+    let n = d.grid[0] as u64 * d.grid[1] as u64 * d.grid[2] as u64;
+    let n = u32::try_from(n).map_err(|_| format!("{}: te veel stuks per doos.", cfg.name))?;
+    Ok(case_unit(child, cfg, ext, internal, n, Some(g), false))
 }
 
 /// Cheap upper-ish estimate of units per pallet for prefiltering designs.
@@ -834,7 +958,15 @@ fn board_per_unit(units: &[Unit]) -> f64 {
 fn cmp_cands(a: &ChainCand, b: &ChainCand) -> std::cmp::Ordering {
     let ma = a.eval.as_ref().map(|e| e.metric).unwrap_or(-1.0);
     let mb = b.eval.as_ref().map(|e| e.metric).unwrap_or(-1.0);
+    let upa = a.eval.as_ref().map(|e| e.units_pallet).unwrap_or(0);
+    let upb = b.eval.as_ref().map(|e| e.units_pallet).unwrap_or(0);
     mb.total_cmp(&ma)
+        // neither pallet fits the container (0 per container): the pallet still matters
+        .then(if ma == 0.0 && mb == 0.0 {
+            upb.cmp(&upa)
+        } else {
+            std::cmp::Ordering::Equal
+        })
         .then(board_per_unit(&a.units).total_cmp(&board_per_unit(&b.units)))
         .then(a.ship().info.weight.total_cmp(&b.ship().info.weight))
         .then(a.ship().info.units.cmp(&b.ship().info.units))

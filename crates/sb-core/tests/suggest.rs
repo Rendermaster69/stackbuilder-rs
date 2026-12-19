@@ -170,3 +170,157 @@ fn varies_fixed_blister_by_default() {
         assert_eq!(s.level, Level::Blister);
     }
 }
+
+/// The request with the suggested size applied, as a user would re-solve it.
+fn applied(json: &str, s: &Suggestion) -> SolveRequest {
+    let mut req: SolveRequest = serde_json::from_str(json).expect("json");
+    let d = match s.level {
+        Level::Product => Some(&mut req.product.dims),
+        Level::Blister => req.blister.as_mut().and_then(|b| b.dims.as_mut()),
+        Level::Inner => req.inner.as_mut().and_then(|c| c.dims.as_mut()),
+        Level::Outer => req.outer.as_mut().and_then(|c| c.dims.as_mut()),
+        _ => None,
+    };
+    *d.expect("varied level has dims") = s.to;
+    req.suggest = Some(SuggestOptions {
+        enabled: false,
+        ..Default::default()
+    });
+    req
+}
+
+/// What the main result shows for `metric`.
+fn shown(r: &SolveResponse, metric: &str) -> f64 {
+    if metric == "unitsPerContainer" {
+        r.container
+            .as_ref()
+            .and_then(|c| c.via_pallets.as_ref())
+            .map(|v| v.units as f64)
+            .unwrap_or(0.0)
+    } else {
+        r.pallets[0].units as f64
+    }
+}
+
+/// Every suggestion's "before" is the main result and its "after" is exactly what solve()
+/// reports once the change is applied.
+fn assert_reproducible(json: &str) -> SolveResponse {
+    let (r, _) = run(json);
+    let book = default_customer_book();
+    for s in &r.suggestions {
+        assert_eq!(s.before, shown(&r, &s.metric), "{json}: {}", s.text);
+        let again = solve(&applied(json, s), &book);
+        assert!(again.ok, "{json}: {:?}", again.messages);
+        assert_eq!(
+            shown(&again, &s.metric),
+            s.after,
+            "{json}: '{}' does not reproduce ({} per pallet, {:?})",
+            s.text,
+            again.pallets[0].ti_hi,
+            again.chain.last().map(|c| c.child_count)
+        );
+        assert_eq!(
+            again.pallets[0].units, s.units_per_pallet_after,
+            "{}",
+            s.text
+        );
+        assert!(s.after > s.before, "{}", s.text);
+    }
+    r
+}
+
+#[test]
+fn suggestions_reproduce_when_applied() {
+    // review E2: the quick pallet ranking (no stability) promised 81 -> 82 for 306 mm, but the
+    // full ranking picks the 81 with better interlock; same for the 40HC case (2025 -> 2050)
+    let r =
+        assert_reproducible(r#"{"product":{"length":309,"width":264,"height":216,"weight":1}}"#);
+    assert!(!r.suggestions.is_empty());
+    assert!(
+        !r.suggestions
+            .iter()
+            .any(|s| s.to == Dims::new(306.0, 264.0, 216.0) && s.after <= 82.0),
+        "{:#?}",
+        r.suggestions
+    );
+    assert_reproducible(
+        r#"{"product":{"length":252,"width":221,"height":311,"weight":11},"container":"40HC"}"#,
+    );
+}
+
+#[test]
+fn designed_case_suggestions_reproduce_when_applied() {
+    // review E3: designed outer cases; the frozen base design used to promise 1680 (48/omdoos,
+    // 7 x 5) while a re-solve designs 40/omdoos at 1600
+    let r = assert_reproducible(
+        r#"{"product":{"length":143,"width":78,"height":81,"weight":0.45},"outer":{}}"#,
+    );
+    assert!(!r.suggestions.is_empty());
+    assert_reproducible(
+        r#"{"product":{"length":136,"width":43,"height":86,"weight":0.205},"outer":{},"container":"40HC"}"#,
+    );
+    assert_reproducible(
+        r#"{"product":{"length":180,"width":120,"height":60,"weight":0.35},"blister":{},"outer":{},"container":"40HC"}"#,
+    );
+    assert_reproducible(
+        r#"{"product":{"length":90,"width":60,"height":30,"weight":0.1},
+        "blister":{"dims":{"length":150,"width":110,"height":40}},"outer":{"count":12},"container":"40HC"}"#,
+    );
+}
+
+#[test]
+fn pallet_too_high_for_the_container_counts_from_zero() {
+    // review E4: the 1984 mm pallet does not fit a 2000 mm room (30 mm top gap), so the main
+    // result has 0 per container. "before" was 64 (units per pallet) against an "after" per
+    // container: "+2243,8% (64 -> 1.500 st.)".
+    let json = r#"{"product":{"length":400,"width":300,"height":230,"weight":5},"constraints":{"maxHeight":2050},"container":{"length":12032,"width":2352,"height":2000,"maxLoad":26500}}"#;
+    let r = assert_reproducible(json);
+    assert!(r.messages.iter().any(|m| m.code == "palletTooHigh"));
+    assert!(!r.suggestions.is_empty());
+    for s in &r.suggestions {
+        assert_eq!(s.metric, "unitsPerContainer");
+        assert_eq!(s.before, 0.0, "{}", s.text);
+        assert!(!s.text.contains('%'), "{}", s.text);
+        assert!(s.text.contains("past nu in de container"), "{}", s.text);
+        assert!(
+            s.text_en.contains("now fits in the container"),
+            "{}",
+            s.text_en
+        );
+    }
+}
+
+#[test]
+fn case_gap_breakpoints_find_the_smallest_change() {
+    // review E5: with caseGap 8 the floor breakpoint is 3 * (s + 8) <= 800 + 8, i.e. s <= 261.3,
+    // so 1 mm narrower already gives 35. Without the gap in the breakpoints only -9 mm was found.
+    let json = r#"{"product":{"length":401,"width":262,"height":299,"weight":2,"orientations":"upright"},"constraints":{"caseGap":8},"suggest":{"tolerance":[0,10,0]}}"#;
+    let r = assert_reproducible(json);
+    let s = r
+        .suggestions
+        .first()
+        .unwrap_or_else(|| panic!("{:?}", r.messages));
+    assert_eq!(s.to.width, 261.0, "{}", s.text);
+    assert_eq!(s.after, 35.0, "{}", s.text);
+    // the brute-force grid agrees that nothing smaller exists
+    let (g, _) = run(
+        r#"{"product":{"length":401,"width":262,"height":299,"weight":2,"orientations":"upright"},"constraints":{"caseGap":8},"suggest":{"tolerance":[0,10,0],"step":1}}"#,
+    );
+    assert_eq!(g.suggestions[0].to.width, 261.0);
+}
+
+#[test]
+fn thin_sheet_suggestions_stay_within_the_time_budget() {
+    // review E8: a 0.7 mm sheet standing on its edge made each layer solve take seconds; the
+    // request took 25.8 s with suggestions (12.4 s with a 40HC and no suggestions)
+    let (r, ms) = run(r#"{"product":{"length":543,"width":300,"height":0.7,"weight":0.1}}"#);
+    assert!(r.pallets[0].count > 10_000);
+    let (_, ms2) = run(
+        r#"{"product":{"length":543,"width":300,"height":0.7,"weight":0.1},"container":"40HC","suggest":{"enabled":false}}"#,
+    );
+    if !cfg!(debug_assertions) {
+        // the suggestion budget is 4 s; the request should be far below it
+        assert!(ms < 4000.0, "{ms:.0} ms");
+        assert!(ms2 < 1000.0, "{ms2:.0} ms");
+    }
+}

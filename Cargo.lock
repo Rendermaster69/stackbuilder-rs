@@ -3700,6 +3700,7 @@ dependencies = [
  "csv",
  "directories",
  "png 0.18.1",
+ "quick-xml 0.42.0",
  "rayon",
  "resvg",
  "rust_xlsxwriter",
@@ -3707,6 +3708,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "zip",
 ]
 
 [[package]]

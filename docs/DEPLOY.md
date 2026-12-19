@@ -109,6 +109,7 @@ docker run -d --name stackbuilder --restart unless-stopped \
 | `SB_API_KEYS` | API-sleutels, gescheiden door komma's (verplicht) |
 | `SB_DATA_DIR` | datamap (standaard `/data`, een volume) |
 | `SB_CORS_ORIGINS` | extra toegestane browser-origins, gescheiden door komma's |
+| `SB_WEBHOOK_ALLOW_LOCAL` | `1`: webhooks mogen naar loopback- en link-local adressen (alleen als het CRM op dezelfde machine draait) |
 | `RUST_LOG` | logniveau (standaard `info`) |
 
 Het standaardcommando is `stackbuilder serve --bind 0.0.0.0:7878`; andere commando's kunnen
@@ -119,6 +120,13 @@ in plaats van een volume, maak die dan schrijfbaar voor uid 10001. `docker stop`
 waarop de server netjes afsluit. Health check: `GET /api/v1/health` (zonder sleutel).
 Back-up: kopieer het volume (`docker run --rm -v stackbuilder-data:/data -v "$PWD":/b
 debian:bookworm-slim tar czf /b/stackbuilder-data.tgz -C /data .`).
+
+De server schrijft zijn bestanden atomisch (tijdelijk bestand, naar schijf geschreven, dan
+hernoemd). Is `products.json`, `settings.json` of `klanten.json` bij het starten toch
+onleesbaar (bijvoorbeeld na een handmatige wijziging met een tikfout), dan zet de server het
+bestand opzij als `<naam>.corrupt-<tijd>`, meldt dat in het log (niveau ERROR) en start met
+een lege lijst. Herstel het bestand daarna uit die kopie of de back-up. Lukt het opzij zetten
+niet, dan start de server niet, zodat er niets wordt overschreven.
 
 ## 6. Achter een reverse proxy met TLS
 
@@ -180,7 +188,12 @@ Aanbevolen:
 - Moet een andere webapplicatie de API rechtstreeks vanuit de browser aanroepen, sta dan
   alleen die origin toe: `--cors https://crm.example.com` (of `SB_CORS_ORIGINS`).
 - Webhooks naar het CRM: stel een geheim in, zodat het CRM de `X-SB-Signature` (HMAC-SHA256)
-  kan controleren. Zie [API.md](API.md).
+  kan controleren. Webhooks naar `localhost` of link-local adressen worden geweigerd, tenzij
+  `SB_WEBHOOK_ALLOW_LOCAL=1` is gezet. Zie [API.md](API.md).
+- `stackbuilder serve` zonder `--token` of `--api-key` is open voor iedereen op deze pc
+  (andere websites kunnen niets lezen of wijzigen: de server accepteert alleen een lokale
+  `Host` en controleert de `Origin`). Wilt u dat elk programma een sleutel nodig heeft, start
+  dan met `--token random`.
 
 ## 7. Bijwerken
 
@@ -202,3 +215,6 @@ Aanbevolen:
   bind the server only accepts local `Host` headers, so the proxy must send the upstream host
   (`header_up Host {upstream_hostport}` / `proxy_set_header Host 127.0.0.1:7878`). Allow 20 MB
   bodies and 300 s timeouts.
+- **Webhooks** to loopback or link-local addresses are refused unless
+  `SB_WEBHOOK_ALLOW_LOCAL=1` is set. A data file that cannot be parsed on start-up is moved
+  aside as `<name>.corrupt-<time>` (logged as ERROR) instead of being overwritten.

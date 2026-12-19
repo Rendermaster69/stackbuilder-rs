@@ -880,10 +880,224 @@ fn data_to_cell(d: &calamine::Data) -> Cell {
     }
 }
 
+fn data_ref_to_cell(d: &calamine::DataRef) -> Cell {
+    data_to_cell(&calamine::Data::from(d.clone()))
+}
+
+/// Columns of a sheet the import looks at; cells further right are ignored (with a warning).
+pub const MAX_SHEET_COLS: usize = 200;
+/// Most cell slots (rows x used width) kept from one sheet, about 128 MB.
+pub const MAX_SHEET_SLOTS: usize = 4_000_000;
+/// Most cells read from one sheet, counting empty and ignored ones (bounds the CPU time).
+const MAX_SHEET_SCANNED: usize = 20_000_000;
+/// Most rows with content in one sheet or CSV file. Every row becomes a full request, so a small
+/// compressed file must not turn into millions of them (the API takes 10,000 per batch anyway).
+pub const MAX_IMPORT_ROWS: usize = 100_000;
+/// Largest unpacked `content.xml` of an .ods file.
+const MAX_ODS_XML: u64 = 256 * 1024 * 1024;
+
+fn too_big() -> anyhow::Error {
+    anyhow::anyhow!(
+        "Het werkblad is te groot om in te lezen (meer dan {} cellen); verwijder lege of verre cellen of splits de lijst",
+        MAX_SHEET_SLOTS
+    )
+}
+
+fn too_many_rows() -> anyhow::Error {
+    anyhow::anyhow!(
+        "De lijst is te groot om in te lezen (meer dan {MAX_IMPORT_ROWS} regels); splits de lijst"
+    )
+}
+
+/// The cells of one sheet, kept sparse: a sheet that declares a huge range with only a few
+/// cells (A1 and CU1000000) must not become a dense multi-gigabyte grid.
+#[derive(Default)]
+struct SheetGrid {
+    rows: BTreeMap<usize, Vec<Cell>>,
+    slots: usize,
+    scanned: usize,
+    wide: bool,
+}
+
+impl SheetGrid {
+    /// `row` and `col` are 0-based.
+    fn put(&mut self, row: usize, col: usize, cell: Cell) -> anyhow::Result<()> {
+        self.scanned += 1;
+        if self.scanned > MAX_SHEET_SCANNED {
+            return Err(too_big());
+        }
+        if cell.is_empty() {
+            return Ok(());
+        }
+        if col >= MAX_SHEET_COLS {
+            self.wide = true;
+            return Ok(());
+        }
+        if !self.rows.contains_key(&row) && self.rows.len() >= MAX_IMPORT_ROWS {
+            return Err(too_many_rows());
+        }
+        let cells = self.rows.entry(row).or_default();
+        if cells.len() <= col {
+            self.slots += col + 1 - cells.len();
+            if self.slots > MAX_SHEET_SLOTS {
+                return Err(too_big());
+            }
+            cells.resize(col + 1, Cell::Empty);
+        }
+        cells[col] = cell;
+        Ok(())
+    }
+
+    /// 1-based row numbers, only rows with content.
+    fn into_rows(self) -> Vec<(usize, Vec<Cell>)> {
+        self.rows.into_iter().map(|(r, c)| (r + 1, c)).collect()
+    }
+}
+
+type Book<'a> = calamine::Sheets<Cursor<&'a [u8]>>;
+
+/// Scan an .ods `content.xml` (streaming, nothing is built) and refuse a workbook whose dense
+/// ranges would be too large: calamine expands repeated rows and columns of every sheet into a
+/// full grid as soon as it opens the file.
+fn check_ods_size(bytes: &[u8]) -> anyhow::Result<()> {
+    use quick_xml::events::Event;
+    use std::io::{BufReader, Read};
+    let fail = |e: &dyn std::fmt::Display| anyhow::anyhow!("Kan het bestand niet lezen: {e}");
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| fail(&e))?;
+    let file = zip.by_name("content.xml").map_err(|e| fail(&e))?;
+    let limited = file.take(MAX_ODS_XML + 1);
+    let mut xml = quick_xml::Reader::from_reader(BufReader::new(limited));
+    let mut buf = Vec::new();
+    let repeat = |e: &quick_xml::events::BytesStart, name: &str| -> usize {
+        e.try_get_attribute(name)
+            .ok()
+            .flatten()
+            .and_then(|a| a.value.trim().parse::<usize>().ok())
+            .unwrap_or(1)
+            .max(1)
+    };
+    // cells of the sheets before this one; per sheet: current row, end of the last row with a
+    // value, widest valued column
+    let mut done = 0usize;
+    let (mut row, mut rows_used, mut cols_used) = (0usize, 0usize, 0usize);
+    let (mut row_repeat, mut col, mut row_has_value) = (1usize, 0usize, false);
+    loop {
+        let ev = match xml.read_event_into(&mut buf) {
+            Ok(ev) => ev,
+            Err(_) if xml.get_ref().get_ref().limit() == 0 => return Err(too_big()),
+            Err(e) => return Err(fail(&e)),
+        };
+        match &ev {
+            Event::Start(e) | Event::Empty(e) => match e.name().as_ref() {
+                "table:table" => {
+                    done = done.saturating_add(rows_used.saturating_mul(cols_used));
+                    (row, rows_used, cols_used) = (0, 0, 0);
+                }
+                "table:table-row" => {
+                    row_repeat = repeat(e, "table:number-rows-repeated");
+                    col = 0;
+                    row_has_value = false;
+                    if matches!(ev, Event::Empty(_)) {
+                        row = row.saturating_add(row_repeat);
+                    }
+                }
+                "table:table-cell" | "table:covered-table-cell" => {
+                    let n = repeat(e, "table:number-columns-repeated");
+                    // a cell element with content or a value type counts as filled
+                    let valued = matches!(ev, Event::Start(_))
+                        || e.try_get_attribute("office:value-type")
+                            .ok()
+                            .flatten()
+                            .is_some();
+                    if valued {
+                        row_has_value = true;
+                        cols_used = cols_used.max(col.saturating_add(n));
+                    }
+                    col = col.saturating_add(n);
+                }
+                _ => {}
+            },
+            Event::End(e) if e.name().as_ref() == "table:table-row" => {
+                row = row.saturating_add(row_repeat);
+                if row_has_value {
+                    rows_used = row;
+                }
+                let here = rows_used.saturating_mul(cols_used.min(16_384));
+                if done.saturating_add(here) > MAX_SHEET_SLOTS {
+                    return Err(too_big());
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    if xml.get_ref().get_ref().limit() == 0 {
+        return Err(too_big());
+    }
+    Ok(())
+}
+
+/// Open a workbook with memory limits. `.xls` files are read whole on opening, so they get a
+/// cell limit; `.ods` files are checked before calamine expands them.
+fn open_book(bytes: &[u8]) -> anyhow::Result<Book<'_>> {
+    use calamine::{Ods, Reader, Sheets, Xls, XlsOptions, Xlsb, Xlsx};
+    let cur = || Cursor::new(bytes);
+    let fail = |e: &dyn std::fmt::Display| anyhow::anyhow!("Kan het Excel-bestand niet lezen: {e}");
+    if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
+        let mut o = XlsOptions::default();
+        // all sheets plus their formula ranges
+        o.max_cells = 2 * MAX_SHEET_SLOTS;
+        return match Xls::new_with_options(cur(), o) {
+            Ok(x) => Ok(Sheets::Xls(x)),
+            Err(calamine::XlsError::CellLimitExceeded { .. }) => Err(too_big()),
+            Err(e) => Err(fail(&e)),
+        };
+    }
+    if let Ok(x) = Xlsx::new(cur()) {
+        return Ok(Sheets::Xlsx(x));
+    }
+    if let Ok(x) = Xlsb::new(cur()) {
+        return Ok(Sheets::Xlsb(x));
+    }
+    check_ods_size(bytes)?;
+    Ods::new(cur()).map(Sheets::Ods).map_err(|e| fail(&e))
+}
+
+/// The non-empty cells of a sheet. xlsx and xlsb are streamed cell by cell; xls and ods ranges
+/// are already bounded by [`open_book`].
+fn sheet_grid(wb: &mut Book, sheet: &str) -> anyhow::Result<SheetGrid> {
+    use calamine::{Reader, Sheets};
+    let mut g = SheetGrid::default();
+    match wb {
+        Sheets::Xlsx(x) => {
+            let mut r = x.worksheet_cells_reader(sheet)?;
+            while let Some(c) = r.next_cell()? {
+                let (row, col) = c.get_position();
+                g.put(row as usize, col as usize, data_ref_to_cell(c.get_value()))?;
+            }
+        }
+        Sheets::Xlsb(x) => {
+            let mut r = x.worksheet_cells_reader(sheet)?;
+            while let Some(c) = r.next_cell()? {
+                let (row, col) = c.get_position();
+                g.put(row as usize, col as usize, data_ref_to_cell(c.get_value()))?;
+            }
+        }
+        other => {
+            let range = other.worksheet_range(sheet)?;
+            let (r0, c0) = range.start().unwrap_or((0, 0));
+            for (r, c, d) in range.used_cells() {
+                g.put(r0 as usize + r, c0 as usize + c, data_to_cell(d))?;
+            }
+        }
+    }
+    Ok(g)
+}
+
 fn read_spreadsheet(bytes: &[u8], opts: &ImportOptions) -> anyhow::Result<ImportResult> {
     use calamine::Reader;
-    let mut wb = calamine::open_workbook_auto_from_rs(Cursor::new(bytes.to_vec()))
-        .map_err(|e| anyhow::anyhow!("Kan het Excel-bestand niet lezen: {e}"))?;
+    let mut wb = open_book(bytes)?;
     let names = wb.sheet_names();
     if names.is_empty() {
         anyhow::bail!("Het bestand bevat geen werkbladen");
@@ -916,28 +1130,22 @@ fn read_spreadsheet(bytes: &[u8], opts: &ImportOptions) -> anyhow::Result<Import
     };
     let mut first_err = None;
     for sheet in order {
-        let range = match wb.worksheet_range(&sheet) {
-            Ok(r) => r,
+        let grid = match sheet_grid(&mut wb, &sheet) {
+            Ok(g) => g,
             Err(e) => {
                 first_err.get_or_insert_with(|| format!("{sheet}: {e}"));
                 continue;
             }
         };
-        let (start_row, start_col) = range
-            .start()
-            .map(|(r, c)| (r as usize, c as usize))
-            .unwrap_or((0, 0));
-        let rows: Vec<(usize, Vec<Cell>)> = range
-            .rows()
-            .enumerate()
-            .map(|(i, row)| {
-                let mut cells = vec![Cell::Empty; start_col];
-                cells.extend(row.iter().map(data_to_cell));
-                (start_row + i + 1, cells)
-            })
-            .collect();
+        let wide = grid.wide;
+        let rows = grid.into_rows();
         match import_table(&rows, opts) {
             Ok(mut r) => {
+                if wide {
+                    r.warnings.push(format!(
+                        "Kolommen na kolom {MAX_SHEET_COLS} zijn genegeerd."
+                    ));
+                }
                 r.sheet = Some(sheet);
                 return Ok(r);
             }
@@ -1024,10 +1232,11 @@ fn read_csv(bytes: &[u8]) -> anyhow::Result<Vec<(usize, Vec<Cell>)>> {
         .trim(csv::Trim::All)
         .from_reader(text.as_bytes());
     let mut rows = Vec::new();
+    let mut filled = 0usize;
     for (i, rec) in rdr.records().enumerate() {
         let rec = rec.map_err(|e| anyhow::anyhow!("CSV-fout in rij {}: {e}", i + 1))?;
         let line = rec.position().map(|p| p.line() as usize).unwrap_or(i + 1);
-        let cells = rec
+        let cells: Vec<Cell> = rec
             .iter()
             .map(|f| {
                 let t = f.trim();
@@ -1038,6 +1247,13 @@ fn read_csv(bytes: &[u8]) -> anyhow::Result<Vec<(usize, Vec<Cell>)>> {
                 }
             })
             .collect();
+        if cells.iter().all(Cell::is_empty) {
+            continue;
+        }
+        filled += 1;
+        if filled > MAX_IMPORT_ROWS {
+            return Err(too_many_rows());
+        }
         rows.push((line, cells));
     }
     Ok(rows)
@@ -1256,5 +1472,112 @@ mod tests {
         assert_eq!(r.requests.len(), 1);
         assert_eq!(r.requests[0].product.dims, Dims::new(385.0, 285.0, 230.0));
         assert_eq!(r.requests[0].product.color.as_deref(), Some("#ff4d6d"));
+    }
+
+    fn small_list(ws: &mut rust_xlsxwriter::Worksheet) {
+        for (c, h) in ["Naam", "Lengte", "Breedte", "Hoogte"].iter().enumerate() {
+            ws.write_string(0, c as u16, *h).unwrap();
+        }
+        ws.write_string(1, 0, "Doos").unwrap();
+        for (c, v) in [385, 285, 230].iter().enumerate() {
+            ws.write_number(1, c as u16 + 1, *v).unwrap();
+        }
+    }
+
+    #[test]
+    fn sparse_xlsx_is_read_without_a_dense_grid() {
+        // A1..CU1000000 used to become a 99-million-cell grid (gigabytes) before import.
+        let mut wb = rust_xlsxwriter::Workbook::new();
+        let ws = wb.add_worksheet();
+        small_list(ws);
+        ws.write_string(999_999, 98, "ver weg").unwrap();
+        ws.write_string(1, 300, "te ver rechts").unwrap();
+        let bytes = wb.save_to_buffer().unwrap();
+        let t = std::time::Instant::now();
+        let r = import_bytes(&bytes, "big.xlsx", &ImportOptions::default()).unwrap();
+        assert!(t.elapsed().as_secs_f64() < 5.0);
+        assert_eq!(r.requests.len(), 1);
+        assert_eq!(r.requests[0].product.dims, Dims::new(385.0, 285.0, 230.0));
+        assert!(
+            r.warnings.iter().any(|w| w.contains("genegeerd")),
+            "{:?}",
+            r.warnings
+        );
+    }
+
+    #[test]
+    fn sheet_grid_limits_slots() {
+        let mut g = SheetGrid::default();
+        // one far cell per row costs the whole row width
+        let rows = MAX_SHEET_SLOTS / MAX_SHEET_COLS;
+        for r in 0..rows {
+            g.put(r, MAX_SHEET_COLS - 1, Cell::Number(1.0)).unwrap();
+        }
+        let e = g.put(rows, MAX_SHEET_COLS - 1, Cell::Number(1.0));
+        assert!(e.unwrap_err().to_string().contains("te groot"));
+    }
+
+    #[test]
+    fn row_count_is_limited() {
+        // every row becomes a request: a small file must not yield millions of them
+        let mut g = SheetGrid::default();
+        for r in 0..MAX_IMPORT_ROWS {
+            g.put(r, 0, Cell::Number(1.0)).unwrap();
+        }
+        g.put(MAX_IMPORT_ROWS - 1, 1, Cell::Number(2.0)).unwrap();
+        let e = g.put(MAX_IMPORT_ROWS, 0, Cell::Number(1.0));
+        assert!(e.unwrap_err().to_string().contains("regels"));
+
+        let mut csv = String::from("naam;lengte;breedte;hoogte\n");
+        for _ in 0..MAX_IMPORT_ROWS {
+            csv.push_str("Doos;385;285;230\n;;;\n");
+        }
+        let e = import_bytes(csv.as_bytes(), "lijst.csv", &ImportOptions::default());
+        assert!(e.unwrap_err().to_string().contains("regels"));
+        // empty lines do not count
+        let small = "naam;lengte;breedte;hoogte\n;;;\nDoos;385;285;230\n";
+        let r = import_bytes(small.as_bytes(), "lijst.csv", &ImportOptions::default()).unwrap();
+        assert_eq!(r.requests.len(), 1);
+        assert_eq!(r.rows, vec![3], "row numbers stay those of the file");
+    }
+
+    fn ods(content: &str) -> Vec<u8> {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let o = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        z.start_file("mimetype", o).unwrap();
+        z.write_all(b"application/vnd.oasis.opendocument.spreadsheet")
+            .unwrap();
+        z.start_file("content.xml", o).unwrap();
+        z.write_all(content.as_bytes()).unwrap();
+        z.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn ods_with_a_huge_repeated_range_is_refused() {
+        let cell = |v: &str| {
+            format!(
+                r#"<table:table-cell office:value-type="string"><text:p>{v}</text:p></table:table-cell>"#
+            )
+        };
+        let doc = |middle: &str| {
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:spreadsheet><table:table table:name="Blad1"><table:table-row>{}{}{}{}</table:table-row>{middle}<table:table-row table:number-rows-repeated="1048000"><table:table-cell table:number-columns-repeated="1024"/></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"#,
+                cell("naam"),
+                cell("lengte"),
+                cell("breedte"),
+                cell("hoogte")
+            )
+        };
+        // trailing empty rows (as LibreOffice writes them) are fine
+        assert!(check_ods_size(&ods(&doc(""))).is_ok());
+        // 999,998 empty rows and then a value 99 columns out: about 99 million cells
+        let far = format!(
+            r#"<table:table-row table:number-rows-repeated="999998"><table:table-cell/></table:table-row><table:table-row><table:table-cell table:number-columns-repeated="98"/>{}</table:table-row>"#,
+            cell("x")
+        );
+        let e = import_bytes(&ods(&doc(&far)), "big.ods", &ImportOptions::default());
+        assert!(e.unwrap_err().to_string().contains("te groot"));
     }
 }

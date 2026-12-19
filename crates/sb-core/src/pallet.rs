@@ -534,9 +534,19 @@ fn rects(pat: &LayerPattern, fx: bool, fy: bool) -> Vec<Rect> {
     v
 }
 
+/// Can this box take part in a support at all? `supports` needs an overlap of more than 1 mm in
+/// x and in y, which a box with a side of 1 mm or less never gives nor gets.
+#[inline]
+fn can_support(r: &Rect) -> bool {
+    r[2] - r[0] > 1.0 && r[3] - r[1] > 1.0
+}
+
 /// Number of upper boxes resting on two or more lower boxes (overlap > 1 mm both ways and at
-/// least 5% of the upper footprint). Uses a uniform grid over the lower boxes: O(n).
+/// least 5% of the upper footprint). Uses a uniform grid over the lower boxes, with the largest
+/// box extent per axis as cell size: O(n) for one box size, also for long thin boxes.
 fn supported_by_two(lower: &[Rect], upper: &[Rect]) -> u32 {
+    let lower: Vec<Rect> = lower.iter().copied().filter(can_support).collect();
+    let upper: Vec<&Rect> = upper.iter().filter(|u| can_support(u)).collect();
     if lower.is_empty() || upper.is_empty() {
         return 0;
     }
@@ -544,18 +554,20 @@ fn supported_by_two(lower: &[Rect], upper: &[Rect]) -> u32 {
     let mut miny = f64::INFINITY;
     let mut maxx = f64::NEG_INFINITY;
     let mut maxy = f64::NEG_INFINITY;
-    let mut cell: f64 = 1.0;
-    for r in lower {
+    let mut cell_x: f64 = 1.0;
+    let mut cell_y: f64 = 1.0;
+    for r in &lower {
         minx = minx.min(r[0]);
         miny = miny.min(r[1]);
         maxx = maxx.max(r[0]);
         maxy = maxy.max(r[1]);
-        cell = cell.max(r[2] - r[0]).max(r[3] - r[1]);
+        cell_x = cell_x.max(r[2] - r[0]);
+        cell_y = cell_y.max(r[3] - r[1]);
     }
-    let nx = (((maxx - minx) / cell).floor() as usize)
+    let nx = (((maxx - minx) / cell_x).floor() as usize)
         .saturating_add(1)
         .min(1 << 20);
-    let ny = (((maxy - miny) / cell).floor() as usize)
+    let ny = (((maxy - miny) / cell_y).floor() as usize)
         .saturating_add(1)
         .min(1 << 20);
     if nx.saturating_mul(ny) > 4 * lower.len() + 64 {
@@ -566,13 +578,13 @@ fn supported_by_two(lower: &[Rect], upper: &[Rect]) -> u32 {
             .count() as u32;
     }
     let cell_of = |x: f64, y: f64| -> usize {
-        let cx = (((x - minx) / cell).floor().max(0.0) as usize).min(nx - 1);
-        let cy = (((y - miny) / cell).floor().max(0.0) as usize).min(ny - 1);
+        let cx = (((x - minx) / cell_x).floor().max(0.0) as usize).min(nx - 1);
+        let cy = (((y - miny) / cell_y).floor().max(0.0) as usize).min(ny - 1);
         cy * nx + cx
     };
     // counting sort of the lower boxes by cell (CSR)
     let mut start = vec![0u32; nx * ny + 1];
-    for r in lower {
+    for r in &lower {
         start[cell_of(r[0], r[1]) + 1] += 1;
     }
     for i in 0..nx * ny {
@@ -587,10 +599,11 @@ fn supported_by_two(lower: &[Rect], upper: &[Rect]) -> u32 {
     }
     let mut n = 0;
     for u in upper {
-        let x0 = (((u[0] - cell - minx) / cell).floor().max(0.0) as usize).min(nx - 1);
-        let x1 = (((u[2] - minx) / cell).floor().max(0.0) as usize).min(nx - 1);
-        let y0 = (((u[1] - cell - miny) / cell).floor().max(0.0) as usize).min(ny - 1);
-        let y1 = (((u[3] - miny) / cell).floor().max(0.0) as usize).min(ny - 1);
+        // a lower box overlapping u starts within one cell before u (cell >= its extent)
+        let x0 = (((u[0] - cell_x - minx) / cell_x).floor().max(0.0) as usize).min(nx - 1);
+        let x1 = (((u[2] - minx) / cell_x).floor().max(0.0) as usize).min(nx - 1);
+        let y0 = (((u[1] - cell_y - miny) / cell_y).floor().max(0.0) as usize).min(ny - 1);
+        let y1 = (((u[3] - miny) / cell_y).floor().max(0.0) as usize).min(ny - 1);
         let mut k = 0;
         'cells: for cy in y0..=y1 {
             for cx in x0..=x1 {
@@ -1177,5 +1190,83 @@ mod tests {
             (sols[0].count, sols[0].layers, sols[0].limit.as_str()),
             (5, 1, "maxCount")
         );
+    }
+
+    /// Rectangles of a layer pattern given as (x, y, rot) with box size a x b.
+    fn layer(a: f64, b: f64, places: &[(f64, f64, bool)]) -> Vec<Rect> {
+        places
+            .iter()
+            .map(|&(x, y, rot)| {
+                let (sx, sy) = if rot { (b, a) } else { (a, b) };
+                [x, y, x + sx, y + sy]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn support_grid_matches_the_plain_check() {
+        // the per-axis grid must count exactly what the O(n*m) check counts
+        let brute = |lo: &[Rect], up: &[Rect]| {
+            up.iter()
+                .filter(|u| count_support(lo.iter(), u) >= 2)
+                .count() as u32
+        };
+        let mut seed: u64 = 7;
+        let mut rnd = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as f64 / (1u64 << 31) as f64
+        };
+        for _ in 0..200 {
+            let a = 2.0 + rnd() * 300.0;
+            let b = 0.5 + rnd() * 60.0;
+            let mut lo = Vec::new();
+            let mut up = Vec::new();
+            for (v, shift) in [(&mut lo, 0.0), (&mut up, rnd() * a)] {
+                let mut y = 0.0;
+                while y < 800.0 {
+                    let rot = rnd() < 0.3;
+                    let (sx, sy) = if rot { (b, a) } else { (a, b) };
+                    let mut x = shift * rnd();
+                    while x + sx <= 1200.0 {
+                        v.push((x, y, rot));
+                        x += sx;
+                    }
+                    y += sy;
+                }
+            }
+            let (lo, up) = (layer(a, b, &lo), layer(a, b, &up));
+            assert_eq!(supported_by_two(&lo, &up), brute(&lo, &up), "{a} x {b}");
+        }
+    }
+
+    #[test]
+    fn thin_boxes_keep_the_stability_check_fast() {
+        // review E9: boxes thinner than 1 mm can never support (overlap > 1 mm both ways), and
+        // long thin boxes all fell into a few grid cells: O(n^2) per flip, 2.8 s for 100x100x0.1
+        // and 15 s for 1000x100x0.012
+        let cache = Cache::new();
+        let p = params(1800.0);
+        for (l, w, h) in [
+            (100.0, 100.0, 0.1),
+            (1000.0, 100.0, 0.012),
+            (300.0, 200.0, 2.0),
+        ] {
+            let t = std::time::Instant::now();
+            let sols = solve(&case(l, w, h, 0.0001), &p, &cache);
+            assert!(!sols.is_empty());
+            if !cfg!(debug_assertions) {
+                let ms = t.elapsed().as_millis();
+                assert!(ms < 1000, "{l}x{w}x{h}: {ms} ms");
+            }
+        }
+        // a 2 mm board standing on its 300 mm edge still interlocks correctly
+        let lo = layer(300.0, 2.0, &[(0.0, 0.0, false), (300.0, 0.0, false)]);
+        let up = layer(300.0, 2.0, &[(150.0, 0.0, false)]);
+        assert_eq!(supported_by_two(&lo, &up), 1);
+        let thin = layer(300.0, 0.5, &[(0.0, 0.0, false), (300.0, 0.0, false)]);
+        let up = layer(300.0, 0.5, &[(150.0, 0.0, false)]);
+        assert_eq!(supported_by_two(&thin, &up), 0);
     }
 }

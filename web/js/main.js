@@ -1,9 +1,9 @@
 // Boot + wiring. Live recompute on every input change (debounced 120 ms).
 
-import { state, buildRequest } from './state.js';
+import { state, buildRequest, DEFAULT_FORM } from './state.js';
 import * as api from './api.js';
 import { setLang, getLang, t, onLang, applyStatic } from './i18n.js';
-import { $, $$, el, debounce, setUnits, getUnits, fmtMs, fmtLen, fmtNum, toast, download } from './util.js';
+import { $, $$, el, debounce, setUnits, getUnits, fmtMs, fmtLen, fmtNum, toast, download, levelName } from './util.js';
 import * as ui from './ui.js';
 import { initBatch } from './batch.js';
 import { exportPng, exportJson, copyRequest, printReport } from './report.js';
@@ -16,7 +16,7 @@ const savePrefs = () => { try { localStorage.setItem(LS_PREFS, JSON.stringify(pr
 let viewer = null;
 let seq = 0;
 let lastReq = null;
-let pendingApply = null; // { s, before } of an applied suggestion, reported after the recompute
+let pendingApply = null; // { what, metric, expected, before } of an applied suggestion/alternative, reported after the recompute
 
 // ---- settings (language / units / margins) ------------------------------------------------------
 
@@ -42,8 +42,9 @@ async function solve() {
   } catch (e) {
     clearTimeout(busy);
     if (my !== seq) return;
-    ui.setEngineChip('err', t('calcErr'), e.message);
-    ui.renderMessages(null, [{ level: 'error', code: 'engine', text: `${t('errEngine')}: ${e.message}` }]);
+    const msg = e.code === 'timeout' || e.name === 'AbortError' ? t('errTimeout') : e.message;
+    ui.setEngineChip('err', t('calcErr'), msg);
+    ui.renderMessages(null, [{ level: 'error', code: 'engine', text: `${t('errEngine')}: ${msg}` }]);
     return;
   }
   clearTimeout(busy);
@@ -87,33 +88,49 @@ function applySuggestion(s) {
     }
   });
   ui.syncForm();
-  pendingApply = { s, before };
+  pendingApply = { what: `${s.to.length}×${s.to.width}×${s.to.height}`, metric: s.metric, expected: s.after, before };
 }
 
-/** After the recompute: tell what the suggestion really gave (the full solve may pick other case counts). */
+/** After the recompute: tell what the applied change really gave (the full solve may pick other case counts). */
 function reportApplied(res) {
-  const { s, before } = pendingApply;
+  const { what, metric, expected, before } = pendingApply;
   pendingApply = null;
   const tot = res.totals || {};
-  const got = s.metric === 'unitsPerContainer' ? tot.unitsPerContainerPallets : tot.unitsPerPallet;
-  const per = s.metric === 'unitsPerContainer' ? 'container' : 'pallet';
-  let msg = t('applied', { what: `${s.to.length}×${s.to.width}×${s.to.height}` });
+  const got = metric === 'unitsPerContainer' ? tot.unitsPerContainerPallets : tot.unitsPerPallet;
+  const per = metric === 'unitsPerContainer' ? t('container').toLowerCase() : 'pallet';
+  let msg = t('applied', { what });
   if (got != null) {
     msg += ` → ${fmtNum(got)} / ${per}`;
-    if (Math.abs(got - s.after) > 0.5) msg += ` (${t('predicted')} ${fmtNum(s.after)})`;
+    if (expected != null && Math.abs(got - expected) > 0.5) msg += ` (${t('predicted')} ${fmtNum(expected)})`;
   }
   toast(msg, { action: { label: t('undo'), fn: () => { state.restore(before); ui.syncForm(); } }, ms: 7000 });
 }
 
+/**
+ * "Gebruik" on an alternative: pin the whole chain it shows, not only the top count. With only the
+ * top count fixed the engine would re-pick the inner count and the arrangements, which can give a
+ * different chain than the one on the card. Designed cases get their count and size fixed; levels
+ * the user had fixed already keep their size.
+ */
 function useAlternative(a) {
   const top = a.chain[a.chain.length - 1];
   const before = state.snapshot();
   state.change((f) => {
-    if (top.level === 'outer') f.outer.count = String(top.childCount);
-    else if (top.level === 'inner') f.inner.count = String(top.childCount);
+    for (const l of a.chain) {
+      if (l.level === 'blister') {
+        const cur = Math.max(1, Math.round(+f.blister.units) || 1);
+        if (l.childCount && l.childCount !== cur) f.blister.units = l.childCount;
+      } else if (l.level === 'inner' || l.level === 'outer') {
+        const c = f[l.level];
+        c.enabled = true;
+        c.count = String(l.childCount);
+        if (l.designed !== false && l.dims) c.dims = { length: l.dims.length, width: l.dims.width, height: l.dims.height };
+      }
+    }
   });
   ui.syncForm();
-  toast(t('applied', { what: `${top.units} / ${top.level}` }), { action: { label: t('undo'), fn: () => { state.restore(before); ui.syncForm(); } } });
+  // reported after the recompute, with what the engine really gives for the pinned chain
+  pendingApply = { what: `${fmtNum(top.units)} / ${levelName(top.level).toLowerCase()}`, metric: 'unitsPerPallet', expected: a.totals?.unitsPerPallet, before };
 }
 
 // ---- toolbar & 3D -----------------------------------------------------------------------------
@@ -181,16 +198,18 @@ function initToolbar() {
 
 function playBuild() {
   const lr = $('#layers');
-  const n = viewer.layerCount();
-  if (!n) return;
+  if (!viewer.layerCount()) return;
   viewer.playBuild((p) => {
-    setRange(lr, Math.floor(p));
+    // the layer count of the scene now shown (a recompute stops the animation, see Drill.clear)
+    const n = viewer.layerCount();
+    setRange(lr, Math.min(n, Math.floor(p)));
     $('#layersOut').textContent = `${Math.min(n, Math.floor(p))}/${n}`;
   });
 }
 
 function onLevel() {
-  ui.renderCrumbs(viewer.drill.crumbs(), state.response, (d) => viewer.goDepth(d));
+  // the pallet crumb counts the cases of the option shown in 3D (the selected one, not always rank 1)
+  ui.renderCrumbs(viewer.drill.crumbs(), state.response, (d) => viewer.goDepth(d), viewer.drill.opt);
   syncToolbar();
   requestAnimationFrame(() => viewer.layout());
   const a = viewer.drill.active;
@@ -301,12 +320,48 @@ async function doExport(kind) {
   if (!fmt) return;
   if (api.getMode() !== 'server') { toast(t('serverOnlyLong'), { kind: 'warn' }); return; }
   try {
-    const { blob, filename } = await api.exportFile(fmt, state.request || buildRequest(), state.option);
+    // state.option is the 0-based index of the selected option card; the server counts options from 1
+    const { blob, filename } = await api.exportFile(fmt, state.request || buildRequest(), state.option + 1);
     download(filename, blob);
-    toast(`${t('saved')}: ${filename}`);
+    // xlsx/csv/report/legacy always describe the recommended option: say so when another one is selected
+    const adviceOnly = state.option > 0 && !api.OPTION_FORMATS.has(fmt);
+    toast(`${t('saved')}: ${filename}${adviceOnly ? ` · ${t('exportAdviceOnly')}` : ''}`, adviceOnly ? { kind: 'warn', ms: 7000 } : undefined);
   } catch (e) {
-    toast(e.code === 'unsupported' ? t('exportUnsupported') : `${t('exportFailed')}: ${e.message}`, { kind: 'error', ms: 6000 });
+    toast(e.code === 'unsupported' ? t('exportUnsupported') : `${t('exportFailed')}: ${e.code === 'timeout' ? t('errTimeout') : e.message}`, { kind: 'error', ms: 6000 });
   }
+}
+
+// ---- server status (demo badge, token prompt, reconnect) ---------------------------------------
+
+function askToken() {
+  const v = window.prompt(t('tokenPrompt'));
+  if (v && v.trim()) api.useToken(v.trim());
+}
+
+/** Explain at start-up why the demo model is used when the server answered but could not be used. */
+function reportServerProblem() {
+  const pb = api.getProblem();
+  if (pb?.kind === 'auth') toast(t('authNeeded', { msg: pb.message }), { kind: 'error', ms: 20000, action: { label: t('enterToken'), fn: askToken } });
+  else if (pb?.kind === 'error') toast(t('serverErrDemo', { msg: pb.message }), { kind: 'warn', ms: 9000 });
+}
+
+function syncDemoBadge(m) {
+  const badge = $('#demoBadge');
+  badge.hidden = m !== 'mock';
+  const pb = api.getProblem();
+  badge.dataset.i18nTitle = pb?.kind === 'auth' ? 'demoAuthTitle' : pb?.kind === 'error' ? 'demoErrTitle' : 'demoTitle';
+  badge.title = t(badge.dataset.i18nTitle);
+  badge.style.cursor = pb?.kind === 'auth' ? 'pointer' : '';
+}
+
+/** The server came back after a fallback: load its presets and customer profiles again. */
+async function refreshServerData() {
+  try {
+    const [presets, profiles] = await Promise.all([api.presets(), api.profiles()]);
+    state.presets = presets;
+    state.profiles = profiles;
+    ui.fillPickers();
+  } catch { /* keep what we have */ }
 }
 
 function syncExportMode(m) {
@@ -379,9 +434,15 @@ async function boot() {
     // open a batch row in the designer
     state.change((f) => {
       Object.assign(f.product, { name: req.product.name || '', sku: req.product.sku || '', length: req.product.length, width: req.product.width, height: req.product.height, weight: req.product.weight ?? null });
-      // the packaging levels of the row (product = case when the row has none)
+      // the packaging levels of the row (product = case when the row has none); fixed sizes, flutes
+      // and walls of an earlier design do not belong to this row
+      for (const k of ['blister', 'inner', 'outer']) {
+        const def = structuredClone(DEFAULT_FORM[k]);
+        f[k].dims = def.dims;
+        if ('flute' in def) { f[k].flute = def.flute; f[k].wall = def.wall; }
+      }
       f.blister.enabled = !!req.blister?.enabled;
-      if (req.blister?.units) f.blister.units = req.blister.units;
+      f.blister.units = req.blister?.units || DEFAULT_FORM.blister.units;
       for (const k of ['inner', 'outer']) {
         f[k].enabled = !!req[k]?.enabled;
         f[k].count = req[k]?.count ? String(req[k].count) : 'auto';
@@ -392,7 +453,15 @@ async function boot() {
     setTab('design');
   });
   onLang(() => { applyStatic(document); syncExportMode(api.getMode()); });
-  api.onMode((m) => { $('#demoBadge').hidden = m !== 'mock'; syncExportMode(m); });
+  let dataLoaded = false;
+  api.onMode((m) => {
+    syncDemoBadge(m);
+    syncExportMode(m);
+    if (!dataLoaded) return; // start-up transitions are reported by reportServerProblem()
+    if (m === 'server') { toast(t('serverBack')); refreshServerData(); }
+    else if (m === 'mock' && api.getProblem()?.kind === 'unreachable') toast(t('errNetwork'), { kind: 'warn', ms: 6000 });
+  });
+  $('#demoBadge').addEventListener('click', () => { if (api.getProblem()?.kind === 'auth') askToken(); });
 
   const debounced = debounce(solve, 120);
   state.on('form', () => debounced());
@@ -405,6 +474,7 @@ async function boot() {
       onLevel,
       onHover: (h, x, y) => ui.showTooltip(h, x, y, state.response),
       fmtLen: (mm) => fmtLen(Math.round(mm)),
+      axisLabel: (ax) => ({ length: 'L', width: getLang() === 'en' ? 'W' : 'B', height: 'H' })[ax],
     });
     viewer.setAO(prefs.ao);
     viewer.setDims(prefs.dims);
@@ -418,8 +488,11 @@ async function boot() {
   state.presets = presets;
   state.profiles = profiles;
   state.settings = { ...state.settings, ...settings };
+  dataLoaded = true;
   applySettings();
   ui.fillPickers();
+  syncDemoBadge(api.getMode());
+  reportServerProblem();
   await scenePromise.catch((e) => {
     console.error(e);
     toast('WebGL: ' + e.message, { kind: 'error', ms: 8000 });

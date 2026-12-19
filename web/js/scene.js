@@ -376,26 +376,29 @@ export function createViewer(host, hooks = {}) {
       g.add(o);
     };
     const fmt = hooks.fmtLen || ((mm) => `${Math.round(mm)} mm`);
+    // axis letters in the UI language (hooks.axisLabel: NL "B" for breedte, EN "W" for width)
+    const letter = (ax) => hooks.axisLabel?.(ax) || { length: 'L', width: 'B', height: 'H' }[ax];
+    const cls = { length: 'l', width: 'b' };
     // A rotated unit (e.g. a pallet turned 90° in the container) has its length along world z:
     // name each edge after the dimension it really is, not after the world axis.
-    let lx = 'L', lz = 'B';
+    let ax = 'length', az = 'width';
     const fd = a.focusDims;
-    if (fd && Math.abs(size.x / S - fd.width) + 0.5 < Math.abs(size.x / S - fd.length)) { lx = 'B'; lz = 'L'; }
+    if (fd && Math.abs(size.x / S - fd.width) + 0.5 < Math.abs(size.x / S - fd.length)) { ax = 'width'; az = 'length'; }
     // length (world x) along the front-bottom edge
     const zf = max.z + off;
     line(v(min.x, min.y, zf), v(max.x, min.y, zf), v(0, 0, 1));
     exts.push(v(min.x, min.y, max.z), v(min.x, min.y, zf + tk), v(max.x, min.y, max.z), v(max.x, min.y, zf + tk));
-    label(v((min.x + max.x) / 2, min.y, zf), `${lx} ${fmt(size.x / S)}`, lx.toLowerCase());
+    label(v((min.x + max.x) / 2, min.y, zf), `${letter(ax)} ${fmt(size.x / S)}`, cls[ax]);
     // width (world z) along the right-bottom edge
     const xr = max.x + off;
     line(v(xr, min.y, min.z), v(xr, min.y, max.z), v(1, 0, 0));
     exts.push(v(max.x, min.y, min.z), v(xr + tk, min.y, min.z), v(max.x, min.y, max.z), v(xr + tk, min.y, max.z));
-    label(v(xr, min.y, (min.z + max.z) / 2), `${lz} ${fmt(size.z / S)}`, lz.toLowerCase());
+    label(v(xr, min.y, (min.z + max.z) / 2), `${letter(az)} ${fmt(size.z / S)}`, cls[az]);
     // height (world y) at the front-right corner
     const hx = max.x + off * 0.7, hz = max.z + off * 0.7;
     line(v(hx, min.y, hz), v(hx, max.y, hz), v(1, 0, -1).normalize());
     exts.push(v(max.x, max.y, max.z), v(hx, max.y, hz));
-    label(v(hx, (min.y + max.y) / 2, hz), `H ${fmt(size.y / S)}`, 'h');
+    label(v(hx, (min.y + max.y) / 2, hz), `${letter('height')} ${fmt(size.y / S)}`, 'h');
     const ls = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(segs), dimMat);
     ls.renderOrder = 20;
     const le = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(exts), extMat);

@@ -333,10 +333,6 @@ pub fn run(
     if opts.enabled {
         let view = suggest::BaseView {
             pallet: &pallets[0],
-            units_container: container_sol
-                .as_ref()
-                .and_then(|c| c.via_pallets.as_ref())
-                .map(|v| v.units),
         };
         let (sug, m) = suggest::run(req, &settings, &ev, &best, &opts, &view);
         resp.suggestions = sug;

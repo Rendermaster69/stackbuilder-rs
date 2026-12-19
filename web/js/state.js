@@ -1,5 +1,6 @@
 // App state: the form (all lengths in mm, numbers or null), settings, presets and the last result.
-// buildRequest() turns the form into a minimal SolveRequest (model.rs): only what the user set is sent.
+// buildRequest() turns the form into a minimal SolveRequest (model.rs): only what the user set is sent
+// (plus the margins shown in the UI, see there).
 
 import { parseCount } from './layout.js';
 import { DEFAULT_MARGINS } from './mock.js';
@@ -74,8 +75,16 @@ export const state = new State();
 const n = (v) => (v == null || v === '' || !Number.isFinite(+v) ? undefined : +v);
 const dimsOrNull = (d) => (d && n(d.length) && n(d.width) && n(d.height) ? { length: +d.length, width: +d.width, height: +d.height } : null);
 
+/** Does the customer's profile (matched like sb-core profiles::find: trimmed, case-insensitive) set margins? */
+function profileMargins(customer, profiles) {
+  const name = String(customer || '').trim().toLowerCase();
+  if (!name) return false;
+  const hit = Object.entries(profiles?.klanten || {}).find(([k]) => k.trim().toLowerCase() === name);
+  return !!hit?.[1]?.margins;
+}
+
 /** Minimal SolveRequest from the form. */
-export function buildRequest(form = state.form, settings = state.settings) {
+export function buildRequest(form = state.form, settings = state.settings, profiles = state.profiles) {
   const f = form;
   const p = f.product;
   const req = {
@@ -136,9 +145,14 @@ export function buildRequest(form = state.form, settings = state.settings) {
   if (n(c.caseGap)) cons.caseGap = +c.caseGap;
   if (Object.keys(cons).length) req.constraints = cons;
 
-  // Margins: only when they differ from the defaults (keeps the request minimal).
-  const m = settings?.margins || {};
-  if (Object.keys(DEFAULT_MARGINS).some((k) => m[k] != null && +m[k] !== DEFAULT_MARGINS[k])) req.margins = { ...DEFAULT_MARGINS, ...m };
+  // Margins: the margins shown in the UI are always sent. A request without margins makes the server
+  // use its stored settings, which may differ from what the UI shows (another client changed them,
+  // or "Standaard herstellen" solves before the debounced PUT /settings has landed). Exception: with
+  // a customer profile that has its own margins and UI margins at the defaults, leave them out so the
+  // profile's margins apply (request margins would override them).
+  const m = { ...DEFAULT_MARGINS, ...(settings?.margins || {}) };
+  const customMargins = Object.keys(DEFAULT_MARGINS).some((k) => m[k] != null && +m[k] !== DEFAULT_MARGINS[k]);
+  if (customMargins || !profileMargins(f.customer, profiles)) req.margins = m;
 
   const pr = f.priority?.length ? f.priority : ['smart'];
   req.priority = pr.join(',');
@@ -164,8 +178,8 @@ export function buildRequest(form = state.form, settings = state.settings) {
 
 /**
  * Base request for batch runs: pallet, container, customer, constraints, margins, priority, costs.
- * Not the product and not the packaging levels: per row the product is the shipping case unless the
- * file has a "per omdoos" column (that is how the old StackBuilder lists work).
+ * Not the product and not the packaging levels: per row the product is the shipping case (the batch
+ * import of the server and of the mock reads no packaging columns).
  */
 export function batchDefaults() {
   const r = buildRequest();

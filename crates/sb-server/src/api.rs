@@ -452,13 +452,37 @@ async fn get_settings(State(st): State<AppState>) -> Response {
     ok_json(&st.store().settings().public())
 }
 
-fn check_webhook_url(url: &Option<String>) -> Result<Option<String>, ApiError> {
-    match url.as_deref().map(str::trim) {
-        None | Some("") => Ok(None),
-        Some(u) if u.starts_with("http://") || u.starts_with("https://") => Ok(Some(u.to_string())),
-        Some(u) => Err(ApiError::bad_request(
+/// Normalise and check a webhook URL: http(s) only, and no loopback / link-local destination
+/// (see [`webhook::check_destination`]). `resolve` also looks up the host name (blocking).
+fn check_webhook_url(
+    url: Option<&str>,
+    allow_local: bool,
+    resolve: bool,
+) -> Result<Option<String>, ApiError> {
+    let u = match url.map(str::trim) {
+        None | Some("") => return Ok(None),
+        Some(u) => u,
+    };
+    if !(u.starts_with("http://") || u.starts_with("https://")) {
+        return Err(ApiError::bad_request(
             "invalidWebhookUrl",
             format!("webhookUrl '{u}' moet met http:// of https:// beginnen"),
+        ));
+    }
+    match webhook::check_destination(u, allow_local, resolve) {
+        Ok(()) => Ok(Some(u.to_string())),
+        Err(webhook::SendError::Refused(_)) if u.parse::<axum::http::Uri>().is_ok() => {
+            Err(ApiError::bad_request(
+                "webhookUrlNotAllowed",
+                format!(
+                    "webhookUrl '{u}' wijst naar een lokaal of link-local adres; zet {}=1 op de server om dat toe te staan",
+                    webhook::ALLOW_LOCAL_ENV
+                ),
+            ))
+        }
+        Err(_) => Err(ApiError::bad_request(
+            "invalidWebhookUrl",
+            format!("webhookUrl '{u}' is geen geldige URL"),
         )),
     }
 }
@@ -470,21 +494,32 @@ async fn save_settings(st: &AppState, patch: Value) -> Result<Settings, ApiError
             "settings moet een JSON-object zijn",
         ));
     };
-    let current = st.store().settings();
-    let base = serde_json::to_value(&current).map_err(|e| ApiError::internal(e.to_string()))?;
-    let mut s: Settings = from_value(merge_objects(base, patch), "Settings")?;
-    if s.webhook_secret.as_deref() == Some(MASK) {
-        s.webhook_secret = current.webhook_secret.clone();
-    }
-    if s.webhook_secret
-        .as_deref()
-        .is_some_and(|x| x.trim().is_empty())
-    {
-        s.webhook_secret = None;
-    }
-    s.webhook_url = check_webhook_url(&s.webhook_url)?;
     let st2 = st.clone();
-    Ok(blocking(move || st2.store().set_settings(s)).await??)
+    blocking(move || {
+        let allow_local = st2.inner.webhook_allow_local;
+        // a new URL is checked (with a DNS lookup) before the settings are locked
+        if let Some(u) = patch.get("webhookUrl").and_then(Value::as_str) {
+            check_webhook_url(Some(u), allow_local, true)?;
+        }
+        // read-merge-write under the settings lock: concurrent PUTs do not lose each other's fields
+        st2.store().update_settings(|current| {
+            let base =
+                serde_json::to_value(current).map_err(|e| ApiError::internal(e.to_string()))?;
+            let mut s: Settings = from_value(merge_objects(base, patch), "Settings")?;
+            if s.webhook_secret.as_deref() == Some(MASK) {
+                s.webhook_secret = current.webhook_secret.clone();
+            }
+            if s.webhook_secret
+                .as_deref()
+                .is_some_and(|x| x.trim().is_empty())
+            {
+                s.webhook_secret = None;
+            }
+            s.webhook_url = check_webhook_url(s.webhook_url.as_deref(), allow_local, false)?;
+            Ok(s)
+        })
+    })
+    .await?
 }
 
 /// PUT merges: fields that are left out keep their value. `webhookSecret: "********"` keeps the secret.
@@ -526,7 +561,9 @@ async fn put_webhook(State(st): State<AppState>, body: Bytes) -> ApiResult {
     Ok(ok_json(&webhook_view(&saved)))
 }
 
-/// Send a `ping` event to the configured URL and report the outcome (no retries).
+/// Send a `ping` event to the configured URL and report the outcome (no retries). Only a coarse
+/// outcome is returned (the receiver's HTTP status, or "no connection"); network details go to
+/// the server log, so the route cannot be used to probe ports on internal hosts.
 async fn test_webhook(State(st): State<AppState>) -> ApiResult {
     let s = st.store().settings();
     let Some(url) = s.webhook_url.clone().filter(|u| !u.trim().is_empty()) else {
@@ -536,12 +573,23 @@ async fn test_webhook(State(st): State<AppState>) -> ApiResult {
         ));
     };
     let secret = s.webhook_secret.clone();
+    let allow_local = st.inner.webhook_allow_local;
     let t0 = Instant::now();
-    let res = blocking(move || webhook::send_ping(&url, secret.as_deref())).await?;
+    let res = blocking(move || webhook::send_ping(&url, secret.as_deref(), allow_local)).await?;
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
     Ok(ok_json(&match res {
         Ok(code) => json!({ "ok": true, "status": code, "elapsedMs": ms }),
-        Err(e) => json!({ "ok": false, "error": e, "elapsedMs": ms }),
+        Err(webhook::SendError::Status(code)) => {
+            json!({ "ok": false, "status": code, "error": format!("de ontvanger antwoordde met HTTP {code}") })
+        }
+        Err(webhook::SendError::Refused(e)) => {
+            tracing::warn!("webhook test: {e}");
+            json!({ "ok": false, "error": "deze webhookUrl is niet toegestaan" })
+        }
+        Err(webhook::SendError::Transport(e)) => {
+            tracing::warn!("webhook test: {e}");
+            json!({ "ok": false, "error": "geen verbinding met de ontvanger (details in het serverlog)" })
+        }
     }))
 }
 
@@ -729,6 +777,28 @@ fn value_str(v: &Option<Value>) -> Option<String> {
 
 static SAVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// The stored calculation a new one would duplicate: the same Idempotency-Key, or (when
+/// `request` is given) the newest calculation of `external_id` with exactly this request.
+fn replay_of(
+    store: &crate::store::Store,
+    idem: Option<&str>,
+    external_id: Option<&str>,
+    request: Option<&SolveRequest>,
+) -> Option<Calculation> {
+    if let Some(c) = idem
+        .and_then(|k| store.calc_by_idempotency_key(k))
+        .and_then(|id| store.calc(&id))
+    {
+        return Some(c);
+    }
+    let (e, req) = (external_id?, request?);
+    let prev = store
+        .calc_summaries(Some(e), 1)
+        .first()
+        .and_then(|s| store.calc(&s.id))?;
+    (serde_json::to_value(&prev.request).ok() == serde_json::to_value(req).ok()).then_some(prev)
+}
+
 fn calc_response(c: &Calculation, status: StatusCode, replayed: bool) -> Response {
     let mut r = (status, axum::Json(c)).into_response();
     let h = r.headers_mut();
@@ -766,6 +836,20 @@ async fn create_calc(State(st): State<AppState>, headers: HeaderMap, body: Bytes
         };
         (b, req)
     } else {
+        // A webhook pointed at this server would otherwise store every webhook message as a new
+        // (empty) calculation and trigger the next webhook: a loop.
+        if v.get("event").is_some() && v.get("calculation").is_some() {
+            return Err(ApiError::bad_request(
+                "webhookPayload",
+                "dit is een webhookbericht van StackBuilder, geen berekening; laat de webhook niet naar deze server wijzen",
+            ));
+        }
+        if v.get("product").is_none() {
+            return Err(ApiError::bad_request(
+                "invalidJson",
+                "veld 'request', 'productId' of 'product' ontbreekt",
+            ));
+        }
         (
             CalcBody::default(),
             from_value::<SolveRequest>(v, "SolveRequest")?,
@@ -804,24 +888,14 @@ async fn create_calc(State(st): State<AppState>, headers: HeaderMap, body: Bytes
         ));
     }
     let store = st.store();
-    if let Some(c) = idem
-        .as_deref()
-        .and_then(|k| store.calc_by_idempotency_key(k))
-        .and_then(|id| store.calc(&id))
-    {
+    // Cheap replay checks before solving; repeated under SAVE_LOCK below, because concurrent
+    // duplicates (a CRM retrying before the first call finished) all pass these.
+    if let Some(c) = replay_of(store, idem.as_deref(), external_id.as_deref(), None) {
         return Ok(calc_response(&c, StatusCode::OK, true));
     }
     let prepared = prepare(req, &store.settings(), &store.profiles());
-    if let Some(e) = &external_id {
-        let prev = store
-            .calc_summaries(Some(e), 1)
-            .first()
-            .and_then(|s| store.calc(&s.id));
-        if let Some(prev) = prev {
-            if serde_json::to_value(&prev.request).ok() == serde_json::to_value(&prepared).ok() {
-                return Ok(calc_response(&prev, StatusCode::OK, true));
-            }
-        }
+    if let Some(c) = replay_of(store, None, external_id.as_deref(), Some(&prepared)) {
+        return Ok(calc_response(&c, StatusCode::OK, true));
     }
     let (request, response) = solve_one(&st, prepared).await?;
     let name = b
@@ -843,12 +917,12 @@ async fn create_calc(State(st): State<AppState>, headers: HeaderMap, body: Bytes
     let (calc, replayed) = blocking(move || -> Result<(Calculation, bool), ApiError> {
         let _g = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let store = st2.store();
-        if let Some(c) = calc
-            .idempotency_key
-            .as_deref()
-            .and_then(|k| store.calc_by_idempotency_key(k))
-            .and_then(|id| store.calc(&id))
-        {
+        if let Some(c) = replay_of(
+            store,
+            calc.idempotency_key.as_deref(),
+            calc.external_id.as_deref(),
+            Some(&calc.request),
+        ) {
             return Ok((c, true));
         }
         store.insert_calc(&calc)?;
@@ -865,6 +939,7 @@ async fn create_calc(State(st): State<AppState>, headers: HeaderMap, body: Bytes
             s.webhook_secret,
             calc.clone(),
             st.inner.webhook_backoff,
+            st.inner.webhook_allow_local,
         );
     }
     Ok(calc_response(&calc, StatusCode::CREATED, false))
@@ -1518,8 +1593,31 @@ async fn batch_file(
 // Legacy sbcli
 // ---------------------------------------------------------------------------------------------
 
+/// Paths under one of `roots` become relative to it (`<folder>/rapport.html`), with `/`.
+/// Off loopback the client cannot open server folders, and absolute paths would only tell it how
+/// the server is laid out.
+fn relative_paths(v: &mut Value, roots: &[String]) {
+    match v {
+        Value::String(s) => {
+            let under = |r: &String| {
+                s.strip_prefix(r.as_str())
+                    .filter(|rest| rest.is_empty() || rest.starts_with(['/', '\\']))
+            };
+            if let Some(rest) = roots.iter().find_map(under) {
+                *s = rest.trim_start_matches(['/', '\\']).replace('\\', "/");
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| relative_paths(x, roots)),
+        Value::Object(m) => m.values_mut().for_each(|x| relative_paths(x, roots)),
+        _ => {}
+    }
+}
+
 /// The old plugin's `sbcli` JSON in, the same JSON out. `?files=false` skips the output folder
-/// (images, report). Excel paths (`excel`) are only accepted on a local (loopback) server.
+/// (images, report); off loopback that is the default, since remote clients cannot open server
+/// folders, and paths in the answer are relative to the server's output folder. Excel paths
+/// (`excel`) are only accepted on a local (loopback) server. A batch takes at most
+/// [`MAX_ITEMS`] articles; output folders the server owns are removed after 7 days.
 async fn sbcli(State(st): State<AppState>, Query(q): Q, body: Bytes) -> ApiResult {
     let v: Value = parse_json(&body, "sbcli-verzoek")?;
     if !v.is_object() {
@@ -1535,11 +1633,14 @@ async fn sbcli(State(st): State<AppState>, Query(q): Q, body: Bytes) -> ApiResul
             "'excel' (een pad op de server) mag alleen op een lokale server; stuur 'items' of gebruik POST /api/v1/batch",
         ));
     }
-    let write_files = query_bool(&q, "files", true);
+    let write_files = query_bool(&q, "files", st.inner.security.loopback);
     let book = (*st.store().profiles()).clone();
     let book_path = Some(st.store().dir.join(sb_io::paths::CUSTOMER_BOOK_FILE));
     let st2 = st.clone();
     let out = blocking(move || {
+        if write_files && st2.inner.sbcli_prune {
+            prune_batches(&st2.inner.sbcli_root);
+        }
         let ctx = sb_io::LegacyContext {
             book,
             book_path,
@@ -1547,9 +1648,18 @@ async fn sbcli(State(st): State<AppState>, Query(q): Q, body: Bytes) -> ApiResul
             allow_output_dir: st2.inner.sbcli_allow_output_dir,
             write_files,
             progress: None,
+            max_items: Some(MAX_ITEMS),
         };
         sb_io::run_legacy(&v, &ctx)
     })
     .await?;
+    let mut out = out;
+    if !st.inner.security.loopback {
+        // the output root first: it lies inside the data folder
+        let roots = [&st.inner.sbcli_root, &st.store().dir]
+            .map(|p| p.display().to_string())
+            .to_vec();
+        relative_paths(&mut out, &roots);
+    }
     Ok(ok_json(&out))
 }

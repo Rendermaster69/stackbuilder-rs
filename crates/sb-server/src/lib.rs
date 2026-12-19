@@ -142,8 +142,13 @@ pub(crate) struct Inner {
     /// Root for `/api/v1/sbcli` output folders, and whether a request may pick its own folder.
     pub sbcli_root: PathBuf,
     pub sbcli_allow_output_dir: bool,
+    /// `sbcli_root` belongs to the server (inside the data folder): old output folders are
+    /// removed, like batches. Never true for the user's own results folder.
+    pub sbcli_prune: bool,
     /// Delay before the first webhook retry (grows x4 per retry).
     pub webhook_backoff: Duration,
+    /// Webhooks may go to loopback / link-local addresses (`SB_WEBHOOK_ALLOW_LOCAL=1`).
+    pub webhook_allow_local: bool,
 }
 
 /// Shared state of the API.
@@ -178,11 +183,15 @@ impl AppState {
         if let Some(t) = cfg.local_token.as_ref().filter(|t| !t.is_empty()) {
             credentials.push(t.clone());
         }
-        let (sbcli_root, allow) = if loopback && !explicit_dir {
-            (sb_io::paths::results_root(), true)
+        let (sbcli_root, allow, prune) = if loopback && !explicit_dir {
+            (sb_io::paths::results_root(), true, false)
         } else {
-            (dir.join("sbcli-resultaten"), loopback)
+            (dir.join("sbcli-resultaten"), loopback, true)
         };
+        let webhook_allow_local = std::env::var(webhook::ALLOW_LOCAL_ENV)
+            .ok()
+            .and_then(|v| sb_io::num::parse_bool(&v))
+            .unwrap_or(false);
         // TLS for webhooks: ring provider (pure Rust + asm, builds everywhere without cmake/nasm).
         // rustls 0.23.48 deprecated it only for lacking post-quantum key exchange, which plain
         // webhook POSTs do not need.
@@ -204,7 +213,9 @@ impl AppState {
                 started: Instant::now(),
                 sbcli_root,
                 sbcli_allow_output_dir: allow,
+                sbcli_prune: prune,
                 webhook_backoff: Duration::from_secs(1),
+                webhook_allow_local,
             }),
         })
     }
@@ -220,6 +231,18 @@ impl AppState {
         AppState {
             inner: Arc::new(Inner {
                 webhook_backoff: d,
+                ..inner
+            }),
+        }
+    }
+
+    /// Allow webhooks to the test receiver on 127.0.0.1.
+    #[cfg(test)]
+    pub(crate) fn with_local_webhooks(self) -> AppState {
+        let inner = Arc::try_unwrap(self.inner).unwrap_or_else(|_| panic!("state shared"));
+        AppState {
+            inner: Arc::new(Inner {
+                webhook_allow_local: true,
                 ..inner
             }),
         }

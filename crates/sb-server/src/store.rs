@@ -9,8 +9,10 @@
 //! <data dir>/batches/<id>/             batch uploads: results.xlsx, results.csv, results.json
 //! ```
 //!
-//! Writes are atomic (temp file + rename). Everything is cached in memory; the files are the
-//! source of truth on start-up.
+//! Writes are atomic (temp file flushed to disk, then renamed) and happen under the lock of what
+//! they store. Everything is cached in memory; the files are the source of truth on start-up. A
+//! data file that cannot be parsed is moved aside (`<name>.corrupt-<time>`) instead of being
+//! overwritten by the next save.
 
 use sb_core::{
     BlisterSpec, CaseSpec, ContainerInput, Costs, CustomerBook, Margins, PalletInput, ProductSpec,
@@ -207,22 +209,59 @@ pub struct Store {
     calcs: RwLock<Vec<CalcSummary>>,
 }
 
-/// Write a file atomically.
+/// Write a file atomically: a unique temp file next to it, flushed to disk, then renamed over
+/// the target. The target is never written in place, so a crash or power loss leaves either the
+/// old or the new content, never a torn file.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty());
+    if let Some(dir) = dir {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    std::fs::write(&tmp, bytes)?;
-    match std::fs::rename(&tmp, path) {
-        Ok(()) => Ok(()),
-        Err(_) => {
-            // Windows: rename over an open file can fail; fall back to a plain write.
-            let r = std::fs::write(path, bytes);
-            let _ = std::fs::remove_file(&tmp);
-            r
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = path.with_file_name(format!(
+        ".{name}.{}-{}.tmp",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    let written = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    // Windows: renaming over a file that another process (virus scanner, editor) holds open
+    // can fail for a moment; retry instead of falling back to a non-atomic write.
+    let mut wait = std::time::Duration::from_millis(10);
+    let mut attempt = 0;
+    loop {
+        match std::fs::rename(&tmp, path) {
+            Ok(()) => break,
+            Err(e) if attempt < 8 => {
+                attempt += 1;
+                tracing::debug!("rename {} failed ({e}), retrying", path.display());
+                std::thread::sleep(wait);
+                wait = (wait * 2).min(std::time::Duration::from_millis(500));
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e);
+            }
         }
     }
+    #[cfg(unix)]
+    if let Some(dir) = dir {
+        // make the rename itself durable
+        if let Ok(d) = std::fs::File::open(dir) {
+            let _ = d.sync_all();
+        }
+    }
+    Ok(())
 }
 
 fn write_json<T: Serialize>(path: &Path, v: &T) -> std::io::Result<()> {
@@ -237,6 +276,44 @@ fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Option<T> {
         Err(e) => {
             tracing::warn!("cannot parse {}: {e}", path.display());
             None
+        }
+    }
+}
+
+/// Move an unreadable data file aside (`<name>.corrupt-<time>`) so the next save cannot
+/// overwrite what may still be recovered by hand.
+fn quarantine(path: &Path, why: &str) -> anyhow::Result<()> {
+    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%S%.3fZ");
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let aside = path.with_file_name(format!("{name}.corrupt-{stamp}"));
+    std::fs::rename(path, &aside).map_err(|e| {
+        anyhow::anyhow!(
+            "{} cannot be read ({why}) and cannot be moved aside ({e}); fix or remove the file",
+            path.display()
+        )
+    })?;
+    tracing::error!(
+        "{} cannot be read ({why}); moved to {} and starting without it",
+        path.display(),
+        aside.display()
+    );
+    Ok(())
+}
+
+/// Load a JSON data file: missing = default; unreadable or invalid = moved aside (see
+/// [`quarantine`]) and default. Never silently replaced by the next write.
+fn load_json<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> anyhow::Result<T> {
+    let text = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
+        Err(e) => anyhow::bail!("{}: {e}", path.display()),
+    };
+    let text = String::from_utf8_lossy(&text);
+    match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            quarantine(path, &e.to_string())?;
+            Ok(T::default())
         }
     }
 }
@@ -265,14 +342,20 @@ impl Store {
         std::fs::create_dir_all(dir.join("calculations"))?;
         std::fs::create_dir_all(dir.join("batches"))?;
         let book_path = dir.join(sb_io::paths::CUSTOMER_BOOK_FILE);
-        let book = if book_path.is_file() {
+        let existing = if book_path.is_file() {
             match sb_io::paths::load_customer_book(&book_path) {
-                Ok(b) => b,
+                Ok(b) => Some(b),
                 Err(e) => {
-                    tracing::warn!("{}: {e}; using defaults", book_path.display());
-                    sb_core::default_customer_book()
+                    // keep the broken file for the user; start as on a first run
+                    quarantine(&book_path, &e.to_string())?;
+                    None
                 }
             }
+        } else {
+            None
+        };
+        let book = if let Some(b) = existing {
+            b
         } else {
             let mut b = sb_core::default_customer_book();
             if import_plugin_book {
@@ -290,8 +373,8 @@ impl Store {
             write_json(&book_path, &b)?;
             b
         };
-        let settings = read_json(&dir.join("settings.json")).unwrap_or_default();
-        let products = read_json(&dir.join("products.json")).unwrap_or_default();
+        let settings = load_json(&dir.join("settings.json"))?;
+        let products = load_json(&dir.join("products.json"))?;
         let calcs = read_json::<Vec<CalcSummary>>(&dir.join("calculations").join("index.json"))
             .unwrap_or_else(|| Self::rebuild_index(dir));
         Ok(Store {
@@ -328,11 +411,14 @@ impl Store {
     }
 
     pub fn set_profiles(&self, book: CustomerBook) -> std::io::Result<Arc<CustomerBook>> {
+        // write under the lock: disk and memory change together, in the same order
+        let mut g = self
+            .profiles
+            .write()
+            .map_err(|_| std::io::Error::other("lock poisoned"))?;
         write_json(&self.dir.join(sb_io::paths::CUSTOMER_BOOK_FILE), &book)?;
         let arc = Arc::new(book);
-        if let Ok(mut g) = self.profiles.write() {
-            *g = arc.clone();
-        }
+        *g = arc.clone();
         Ok(arc)
     }
 
@@ -343,10 +429,22 @@ impl Store {
     }
 
     pub fn set_settings(&self, s: Settings) -> std::io::Result<Settings> {
+        self.update_settings(|_| Ok::<_, std::io::Error>(s))
+    }
+
+    /// Read-modify-write of the settings under their lock, so concurrent updates cannot lose
+    /// each other's changes and disk and memory stay the same. `f` gets the current settings.
+    pub fn update_settings<E: From<std::io::Error>>(
+        &self,
+        f: impl FnOnce(&Settings) -> Result<Settings, E>,
+    ) -> Result<Settings, E> {
+        let mut g = self
+            .settings
+            .write()
+            .map_err(|_| std::io::Error::other("lock poisoned"))?;
+        let s = f(&g)?;
         write_json(&self.dir.join("settings.json"), &s)?;
-        if let Ok(mut g) = self.settings.write() {
-            *g = s.clone();
-        }
+        *g = s.clone();
         Ok(s)
     }
 
@@ -376,8 +474,11 @@ impl Store {
             .or(p.created_at)
             .or(Some(now.clone()));
         p.updated_at = Some(now);
-        g.insert(p.id.clone(), p.clone());
-        write_json(&self.dir.join("products.json"), &*g)?;
+        // memory changes only when the file was written (both under the lock)
+        let mut next = g.clone();
+        next.insert(p.id.clone(), p.clone());
+        write_json(&self.dir.join("products.json"), &next)?;
+        *g = next;
         Ok(p)
     }
 
@@ -386,11 +487,14 @@ impl Store {
             .products
             .write()
             .map_err(|_| std::io::Error::other("lock poisoned"))?;
-        let existed = g.remove(id).is_some();
-        if existed {
-            write_json(&self.dir.join("products.json"), &*g)?;
+        if !g.contains_key(id) {
+            return Ok(false);
         }
-        Ok(existed)
+        let mut next = g.clone();
+        next.remove(id);
+        write_json(&self.dir.join("products.json"), &next)?;
+        *g = next;
+        Ok(true)
     }
 
     // -- calculations ----------------------------------------------------------------------
@@ -461,5 +565,105 @@ impl Store {
 
     pub fn batch_dir(&self, id: &str) -> Option<PathBuf> {
         valid_id(id).then(|| self.dir.join("batches").join(id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir() -> PathBuf {
+        let p =
+            std::env::temp_dir().join(format!("sb-store-test-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    fn record(id: &str) -> ProductRecord {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "name": id, "product": { "length": 300, "width": 200, "height": 100 }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn corrupt_files_are_kept_aside_not_overwritten() {
+        let dir = temp_dir();
+        let store = Store::open(&dir, false).unwrap();
+        for id in ["prod-A", "prod-B", "prod-C"] {
+            store.put_product(record(id)).unwrap();
+        }
+        store
+            .update_settings(|s| {
+                let mut s = s.clone();
+                s.company_name = "Ruby Toys".into();
+                Ok::<_, std::io::Error>(s)
+            })
+            .unwrap();
+        drop(store);
+        // a torn write: half a file
+        for name in ["products.json", "settings.json"] {
+            let full = std::fs::read(dir.join(name)).unwrap();
+            std::fs::write(dir.join(name), &full[..full.len() / 2]).unwrap();
+        }
+        let store = Store::open(&dir, false).unwrap();
+        assert!(store.products().is_empty());
+        store.put_product(record("prod-D")).unwrap();
+        let aside: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.to_string_lossy().contains(".corrupt-"))
+            .collect();
+        assert_eq!(aside.len(), 2, "{aside:?}");
+        let kept = aside
+            .iter()
+            .find(|p| p.to_string_lossy().contains("products.json"))
+            .unwrap();
+        let text = std::fs::read_to_string(kept).unwrap();
+        assert!(
+            text.contains("prod-A"),
+            "the old library is still there to recover"
+        );
+        // no temp files left behind
+        assert!(
+            std::fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .all(|e| !e.file_name().to_string_lossy().ends_with(".tmp"))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn concurrent_writes_keep_disk_and_memory_equal() {
+        let dir = temp_dir();
+        let store = Arc::new(Store::open(&dir, false).unwrap());
+        let threads: Vec<_> = (0..8)
+            .map(|t| {
+                let store = store.clone();
+                std::thread::spawn(move || {
+                    for i in 0..10 {
+                        store.put_product(record(&format!("p{t}-{i}"))).unwrap();
+                        store
+                            .update_settings(|s| {
+                                let mut s = s.clone();
+                                s.extra.insert(format!("k{t}-{i}"), serde_json::json!(i));
+                                Ok::<_, std::io::Error>(s)
+                            })
+                            .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(store.products().len(), 80);
+        assert_eq!(store.settings().extra.len(), 80, "no update lost");
+        let again = Store::open(&dir, false).unwrap();
+        assert_eq!(again.products().len(), 80);
+        assert_eq!(again.settings().extra.len(), 80);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

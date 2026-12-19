@@ -692,7 +692,22 @@ async fn webhook_is_signed_and_retried() {
     tokio::spawn(async move { axum::serve(listener, receiver).await.unwrap() });
 
     let dir = TempDir::new();
-    let st = state(&dir).with_webhook_backoff(Duration::from_millis(20));
+    // without the allow flag a receiver on 127.0.0.1 is refused
+    let (s, v) = call_json(
+        &router(state(&dir)),
+        send_json(
+            "PUT",
+            "/api/v1/webhooks",
+            &json!({ "url": format!("http://{addr}/hook") }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert_eq!(v["error"]["code"], "webhookUrlNotAllowed");
+    let dir = TempDir::new();
+    let st = state(&dir)
+        .with_webhook_backoff(Duration::from_millis(20))
+        .with_local_webhooks();
     let app = router(st);
     let url = format!("http://{addr}/hook");
     let (s, v) = call_json(
@@ -761,4 +776,319 @@ async fn start_and_stop_on_a_random_port() {
         ..Default::default()
     };
     assert!(crate::start(cfg).await.is_err());
+}
+
+fn open_local(dir: &TempDir) -> Router {
+    router(
+        AppState::new(&ServerConfig {
+            data_dir: Some(dir.0.clone()),
+            ..Default::default()
+        })
+        .unwrap(),
+    )
+}
+
+#[tokio::test]
+async fn rebinding_host_names_are_refused() {
+    // an open local server (no token): a DNS name that resolves to 127.0.0.1 must not pass
+    let dir = TempDir::new();
+    let open = open_local(&dir);
+    let with_host = |method: &str, uri: &str, host: Option<&str>| {
+        let mut b = Request::builder().method(method).uri(uri);
+        if let Some(h) = host {
+            b = b.header(header::HOST, h);
+        }
+        b
+    };
+    for host in [
+        "127.attacker.example:7891",
+        "127.0.0.1.attacker.example:7891",
+        "localhost.attacker.example",
+    ] {
+        let req = with_host("GET", "/api/v1/settings", Some(host))
+            .body(Body::empty())
+            .unwrap();
+        let (s, v) = call_json(&open, req).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{host}: {v}");
+        assert_eq!(v["error"]["code"], "forbiddenHost");
+        let origin = format!("http://{host}");
+        let req = with_host("PUT", "/api/v1/settings", Some(host))
+            .header(header::ORIGIN, origin)
+            .body(Body::from(r#"{"companyName":"probe"}"#))
+            .unwrap();
+        let (s, _) = call_json(&open, req).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{host}");
+    }
+    // no Host at all (only possible outside a browser) is refused too
+    let req = with_host("GET", "/api/v1/settings", None)
+        .body(Body::empty())
+        .unwrap();
+    let (s, _) = call_json(&open, req).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    for host in [
+        "127.0.0.1:7878",
+        "localhost:7878",
+        "[::1]:7878",
+        "127.0.0.2",
+    ] {
+        let req = with_host("GET", "/api/v1/settings", Some(host))
+            .body(Body::empty())
+            .unwrap();
+        let (s, _) = call_json(&open, req).await;
+        assert_eq!(s, StatusCode::OK, "{host}");
+    }
+    let (_, v) = call_json(
+        &open,
+        with_host("GET", "/api/v1/settings", Some("127.0.0.1"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_ne!(v["companyName"], "probe");
+}
+
+#[tokio::test]
+async fn percent_encoded_query_tokens_are_accepted() {
+    // the UI builds download links with encodeURIComponent(token)
+    let dir = TempDir::new();
+    let app = router(
+        AppState::new(&ServerConfig {
+            data_dir: Some(dir.0.clone()),
+            api_keys: vec!["k/ey+1=".into()],
+            ..Default::default()
+        })
+        .unwrap(),
+    );
+    for (q, expect) in [
+        ("token=k%2Fey%2B1%3D", StatusCode::OK),
+        ("token=k/ey+1=", StatusCode::OK),
+        ("apiKey=k%2fey%2b1%3d", StatusCode::OK),
+        ("token=k%2Fey%2B1", StatusCode::UNAUTHORIZED),
+    ] {
+        let req = Request::builder()
+            .uri(format!("/api/v1/presets?{q}"))
+            .header(header::HOST, "127.0.0.1")
+            .body(Body::empty())
+            .unwrap();
+        let (s, _) = call_json(&app, req).await;
+        assert_eq!(s, expect, "{q}");
+    }
+}
+
+#[tokio::test]
+async fn exports_do_not_trust_client_counts() {
+    // a client-supplied response is rendered without re-solving: its counts must not size
+    // allocations or loops (count = u32::MAX used to abort the whole process)
+    let (app, _d) = app();
+    let mut body = knuffel();
+    body["container"] = json!("40HC");
+    let (s, resp) = call_json(&app, send_json("POST", "/api/v1/solve", &body)).await;
+    assert_eq!(s, StatusCode::OK);
+    let mut forged = resp.clone();
+    forged["pallets"][0]["count"] = json!(u32::MAX);
+    forged["pallets"][0]["layers"] = json!(u32::MAX);
+    forged["container"]["viaPallets"]["tiers"] = json!(u32::MAX);
+    forged["container"]["viaPallets"]["count"] = json!(u32::MAX);
+    let t0 = std::time::Instant::now();
+    for target in ["pallet", "containerPallets"] {
+        let (s, _, b) = call(
+            &app,
+            send_json(
+                "POST",
+                &format!("/api/v1/export/svg?target={target}"),
+                &json!({ "request": body, "response": forged }),
+            ),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{target}");
+        assert!(b.len() < 20_000_000, "{target}: {} bytes", b.len());
+    }
+    let (s, _, _) = call(
+        &app,
+        send_json(
+            "POST",
+            "/api/v1/export/html",
+            &json!({ "request": body, "response": forged }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(t0.elapsed() < Duration::from_secs(30), "{:?}", t0.elapsed());
+}
+
+#[tokio::test]
+async fn tiny_cases_render_in_bounded_time() {
+    // a 10 mm cube gives over a million cases per pallet: drawn as layer blocks, not one by one
+    let (app, _d) = app();
+    for size in [10, 5] {
+        let body = json!({ "product": { "length": size, "width": size, "height": size }, "top": 1, "suggest": { "enabled": false } });
+        let t0 = std::time::Instant::now();
+        let (s, _, b) = call(&app, send_json("POST", "/api/v1/export/svg", &body)).await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(b.len() < 5_000_000, "{size} mm: {} bytes", b.len());
+        let (s, _, _) = call(
+            &app,
+            send_json("POST", "/api/v1/export/png?view=iso", &body),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(
+            t0.elapsed() < Duration::from_secs(30),
+            "{size} mm: {:?}",
+            t0.elapsed()
+        );
+    }
+}
+
+#[tokio::test]
+async fn png_size_is_capped() {
+    let (app, _d) = app();
+    let (s, _, png) = call(
+        &app,
+        send_json(
+            "POST",
+            "/api/v1/export/png?view=thumb&w=4000&h=4000&scale=4",
+            &knuffel(),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let w = u32::from_be_bytes(png[16..20].try_into().unwrap()) as f64;
+    let h = u32::from_be_bytes(png[20..24].try_into().unwrap()) as f64;
+    assert!(
+        w * h <= sb_io::render::MAX_PNG_PIXELS * 1.01,
+        "{w} x {h} (16000 x 16000 = 1 GB before)"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_duplicates_store_one_calculation() {
+    // a CRM that retries before the first call finished must not create duplicates
+    let (app, _d) = app();
+    let body = json!({ "externalId": "DEAL-RACE", "request": knuffel() });
+    let calls: Vec<_> = (0..8)
+        .map(|_| {
+            let app = app.clone();
+            let body = body.clone();
+            tokio::spawn(async move {
+                call_json(&app, send_json("POST", "/api/v1/calculations", &body)).await
+            })
+        })
+        .collect();
+    let mut created = 0;
+    let mut ids = std::collections::BTreeSet::new();
+    for c in calls {
+        let (s, v) = c.await.unwrap();
+        assert!(s == StatusCode::CREATED || s == StatusCode::OK, "{s}: {v}");
+        if s == StatusCode::CREATED {
+            created += 1;
+        }
+        ids.insert(v["id"].as_str().unwrap().to_string());
+    }
+    assert_eq!(created, 1);
+    assert_eq!(ids.len(), 1, "every call answers with the same calculation");
+    let (_, list) = call_json(&app, get("/api/v1/calculations?externalId=DEAL-RACE")).await;
+    assert_eq!(list["count"], 1);
+}
+
+#[tokio::test]
+async fn webhook_messages_are_not_stored_as_calculations() {
+    // a webhook pointed at the server itself must not loop
+    let (app, _d) = app();
+    let payload = json!({ "event": "calculation.created", "deliveryId": "x", "sentAt": "2026-12-18T10:00:00Z",
+        "calculation": { "id": "abc", "request": knuffel(), "response": {} } });
+    let (s, v) = call_json(&app, send_json("POST", "/api/v1/calculations", &payload)).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert_eq!(v["error"]["code"], "webhookPayload");
+    let (s, _) = call_json(&app, send_json("POST", "/api/v1/calculations", &json!({}))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (_, list) = call_json(&app, get("/api/v1/calculations")).await;
+    assert_eq!(list["count"], 0);
+    // a bare SolveRequest still works
+    let (s, _) = call_json(&app, send_json("POST", "/api/v1/calculations", &knuffel())).await;
+    assert_eq!(s, StatusCode::CREATED);
+
+    // the test route gives a coarse answer, not the network error (no port scanning)
+    let dir = TempDir::new();
+    let app = router(state(&dir).with_local_webhooks());
+    let (s, _) = call_json(
+        &app,
+        send_json(
+            "PUT",
+            "/api/v1/webhooks",
+            &json!({ "url": "http://127.0.0.1:1/hook" }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, v) = call_json(&app, send_json("POST", "/api/v1/webhooks/test", &json!({}))).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["ok"], false);
+    let text = v.to_string();
+    assert!(
+        !text.contains("os error") && !text.contains("io:"),
+        "{text}"
+    );
+    assert!(v.get("elapsedMs").is_none(), "no timing oracle: {v}");
+}
+
+#[tokio::test]
+async fn sbcli_on_a_shared_server() {
+    // off loopback: item limit, no files unless asked, and no absolute server paths
+    let dir = TempDir::new();
+    let app = router(
+        AppState::new(&ServerConfig {
+            bind: "0.0.0.0:7878".parse().unwrap(),
+            data_dir: Some(dir.0.clone()),
+            api_keys: vec![TOKEN.into()],
+            ..Default::default()
+        })
+        .unwrap(),
+    );
+    let item = json!({ "name": "Doos", "length": 385, "width": 285, "height": 230 });
+    let items: Vec<Value> = (0..crate::api::MAX_ITEMS + 1)
+        .map(|_| item.clone())
+        .collect();
+    let (s, v) = call_json(
+        &app,
+        send_json(
+            "POST",
+            "/api/v1/sbcli",
+            &json!({ "mode": "batch", "items": items, "images": false }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["ok"], false, "{}", v["error"]);
+    assert!(v["error"].as_str().unwrap().contains("maximaal"));
+
+    let req = json!({ "mode": "pallet", "product": item, "images": false });
+    let (_, v) = call_json(&app, send_json("POST", "/api/v1/sbcli", &req)).await;
+    assert_eq!(v["ok"], true, "{v}");
+    assert!(v.get("outputDir").is_none(), "no files by default: {v}");
+
+    let (_, v) = call_json(&app, send_json("POST", "/api/v1/sbcli?files=true", &req)).await;
+    assert_eq!(v["ok"], true, "{v}");
+    let out = v["outputDir"].as_str().unwrap();
+    let report = v["report"].as_str().unwrap();
+    assert!(
+        !out.is_empty() && report.starts_with(out),
+        "{out} / {report}"
+    );
+    assert!(report.ends_with("/rapport.html"), "{report}");
+    let data = dir.0.display().to_string();
+    assert!(!v.to_string().contains(&data.replace('\\', "\\\\")), "{v}");
+    assert!(
+        dir.0
+            .join("sbcli-resultaten")
+            .join(out)
+            .join("rapport.html")
+            .is_file()
+    );
+    let (_, v) = call_json(
+        &app,
+        send_json("POST", "/api/v1/sbcli", &json!({ "mode": "profiles" })),
+    )
+    .await;
+    assert_eq!(v["file"], "klanten.json");
 }

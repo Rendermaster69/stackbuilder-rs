@@ -139,7 +139,7 @@
     },
     "/api/v1/sbcli": {
       "post": { "tags": ["legacy"], "summary": "Old plugin (sbcli.exe) request -> same JSON response",
-        "parameters": [ { "name": "files", "in": "query", "schema": { "type": "boolean", "default": true }, "description": "Write the output folder (images, report)" } ],
+        "parameters": [ { "name": "files", "in": "query", "schema": { "type": "boolean" }, "description": "Write the output folder (images, report). Default: true on a local (loopback) server, false otherwise; off loopback paths in the answer are relative to the server's output folder" } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object" },
           "example": { "mode": "pallet", "product": { "name": "RT-1001 Knuffel", "length": 385, "width": 285, "height": 230, "weight": 6.4 }, "pallet": "EUR", "maxHeight": 1800 } } } },
         "responses": { "200": { "description": "Plugin-shaped JSON (ok=false with error/hint on failure)", "content": { "application/json": { "schema": { "type": "object" } } } } } }
@@ -151,7 +151,7 @@
         "responses": { "200": { "description": "Saved", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Webhook" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
     "/api/v1/webhooks/test": {
-      "post": { "tags": ["webhooks"], "summary": "Send a ping event to the configured URL",
+      "post": { "tags": ["webhooks"], "summary": "Send a ping event to the configured URL", "description": "Returns the receiver's HTTP status, or only a coarse error when there is no connection (details go to the server log).",
         "responses": { "200": { "description": "Outcome", "content": { "application/json": { "schema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "status": { "type": "integer" }, "error": { "type": "string" } } } } } },
           "400": { "$ref": "#/components/responses/Error" } } }
     }

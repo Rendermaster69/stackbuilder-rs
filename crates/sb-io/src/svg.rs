@@ -485,9 +485,9 @@ fn cull_ortho(boxes: &[Box3], depth: usize, span: usize) -> Vec<usize> {
             if !interval_covered(lo, hi, inside) {
                 vis.push(i);
             }
-            // insert and merge
-            covered.push((lo, hi));
-            covered.sort_by(|a, b| a.0.total_cmp(&b.0));
+            // insert (kept sorted, no full re-sort) and merge
+            let at = covered.partition_point(|c| c.0 <= lo);
+            covered.insert(at, (lo, hi));
             let mut merged: Vec<(f64, f64)> = Vec::with_capacity(covered.len());
             for (s, e) in covered.drain(..) {
                 match merged.last_mut() {
@@ -521,6 +521,17 @@ fn cull_top(boxes: &[Box3]) -> Vec<usize> {
     dims.sort_by(|a, b| a.total_cmp(b));
     let mut cs = dims[dims.len() / 2].max(1.0);
     while ((maxx - minx) / cs + 1.0) * ((maxy - miny) / cs + 1.0) > 250_000.0 {
+        cs *= 2.0;
+    }
+    // Every box is registered in each cell it covers: with many boxes far larger than the
+    // median that would be boxes x cells entries, so grow the cells until the total is bounded.
+    let entries = |cs: f64| -> f64 {
+        boxes
+            .iter()
+            .map(|b| ((b.size[0] / cs).floor() + 2.0) * ((b.size[1] / cs).floor() + 2.0))
+            .sum()
+    };
+    while entries(cs) > 4_000_000.0 && cs.is_finite() {
         cs *= 2.0;
     }
     let nx = ((maxx - minx) / cs).floor() as usize + 1;

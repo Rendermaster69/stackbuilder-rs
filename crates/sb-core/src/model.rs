@@ -124,6 +124,14 @@ impl Orientations {
     pub fn any(&self) -> bool {
         self.0.iter().any(|b| *b)
     }
+    /// Axes allowed by both.
+    pub fn intersect(self, other: Orientations) -> Orientations {
+        Orientations([
+            self.0[0] && other.0[0],
+            self.0[1] && other.0[1],
+            self.0[2] && other.0[2],
+        ])
+    }
 }
 
 impl Default for Orientations {
@@ -302,6 +310,9 @@ pub struct CaseSpec {
     pub tare: Option<Kg>,
     /// Edge crush test value of the board (kN/m) for the BCT check. Default from the flute.
     pub ect: Option<f64>,
+    /// How the case may be placed (default: any way). The engine narrows this further so that
+    /// the product inside keeps one of its own allowed axes up (an upright product makes every
+    /// case around it upright too).
     pub orientations: Option<Orientations>,
 }
 
@@ -878,8 +889,12 @@ pub struct Suggestion {
     pub change_mm: f64,
     /// The metric that improves, e.g. "unitsPerContainer" or "unitsPerPallet".
     pub metric: String,
+    /// The main result's value of `metric`; 0 per container when its pallet does not fit the
+    /// container.
     pub before: f64,
+    /// What `solve()` reports for the changed size (the chain is designed afresh).
     pub after: f64,
+    /// `(after - before) / before` in %; 100 when `before` is 0.
     pub gain_pct: f64,
     pub units_per_pallet_before: u64,
     pub units_per_pallet_after: u64,

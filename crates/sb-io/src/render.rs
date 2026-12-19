@@ -78,7 +78,12 @@ pub fn svg_to_png(svg: &str) -> anyhow::Result<Vec<u8>> {
     svg_to_png_scaled(svg, 1.0)
 }
 
-/// Render at `scale` (e.g. 2.0 for high-DPI).
+/// Largest PNG we render, in pixels (16 MP = 64 MB of RGBA, e.g. 4000 x 4000). A thumbnail
+/// with `w=h=4000` at `scale=4` would otherwise allocate a 1 GB pixmap per request.
+pub const MAX_PNG_PIXELS: f64 = 16_000_000.0;
+
+/// Render at `scale` (e.g. 2.0 for high-DPI). The scale is lowered when the image would exceed
+/// [`MAX_PNG_PIXELS`].
 pub fn svg_to_png_scaled(svg: &str, scale: f32) -> anyhow::Result<Vec<u8>> {
     let fonts = fonts();
     let opt = usvg::Options {
@@ -91,6 +96,12 @@ pub fn svg_to_png_scaled(svg: &str, scale: f32) -> anyhow::Result<Vec<u8>> {
     };
     let tree =
         usvg::Tree::from_str(svg, &opt, &resolvers).map_err(|e| anyhow::anyhow!("SVG: {e}"))?;
+    let base = tree.size();
+    let area = f64::from(base.width()) * f64::from(base.height());
+    let mut scale = scale;
+    if area * f64::from(scale) * f64::from(scale) > MAX_PNG_PIXELS {
+        scale = (MAX_PNG_PIXELS / area).sqrt() as f32;
+    }
     let size = tree
         .size()
         .to_int_size()
@@ -156,5 +167,19 @@ mod tests {
         );
         assert!(!png.is_empty());
         let _ = svg_to_png(&v.view_svg(View::Iso)).unwrap();
+    }
+
+    #[test]
+    fn png_size_is_capped() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="4000"><rect width="10" height="10"/></svg>"#;
+        let png = svg_to_png_scaled(svg, 4.0).unwrap();
+        // IHDR: width and height (big endian) at bytes 16..24
+        let w = u32::from_be_bytes(png[16..20].try_into().unwrap());
+        let h = u32::from_be_bytes(png[20..24].try_into().unwrap());
+        assert!(
+            f64::from(w) * f64::from(h) <= MAX_PNG_PIXELS * 1.01,
+            "{w}x{h}"
+        );
+        assert!(w >= 3900, "{w}");
     }
 }

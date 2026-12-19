@@ -48,7 +48,7 @@ const nl = {
   m_palletGap: 'Tussen pallets', m_palletGap_h: 'Ruimte tussen pallets in de container.',
   unitMm: 'mm', unitLayers: 'lagen',
   batchTitle: 'Batch: Excel of CSV doorrekenen', batchDrop: 'Sleep een Excel- of CSV-bestand hierheen', batchOr: 'of', batchPick: 'Kies bestand',
-  batchHint: 'Kolommen: naam, sku, lengte, breedte, hoogte, gewicht, aantal, omdoos. Instellingen van het ontwerpscherm (pallet, container, klant, marges) worden gebruikt.',
+  batchHint: 'Kolommen: naam, sku, lengte, breedte, hoogte, gewicht, aantal. Elke regel is één doos (het product wordt zo gestapeld). Instellingen van het ontwerpscherm (pallet, container, klant, marges) worden gebruikt.',
   batchTemplate: 'Voorbeeld-CSV', batchRunning: 'Bezig met {n} artikelen…', batchDone: '{n} artikelen in {ms}', batchDownload: 'Download resultaat',
   batchXlsxMock: 'Excel vereist de server. In demo-modus werkt CSV.', batchErr: 'Batch mislukt: {err}',
   colName: 'Artikel', colDims: 'Maat (mm)', colCase: 'Omdoos', colTihi: 'TiHi', colPallet: 'Per pallet', colContainer: 'Per container', colAir: 'Lucht', colPattern: 'Laag',
@@ -109,7 +109,7 @@ const en = {
   m_palletGap: 'Between pallets', m_palletGap_h: 'Space between pallets in the container.',
   unitMm: 'mm', unitLayers: 'layers',
   batchTitle: 'Batch: run an Excel or CSV file', batchDrop: 'Drop an Excel or CSV file here', batchOr: 'or', batchPick: 'Choose file',
-  batchHint: 'Columns: name, sku, length, width, height, weight, quantity, outer. Settings from the design screen (pallet, container, customer, margins) are used.',
+  batchHint: 'Columns: name, sku, length, width, height, weight, quantity. Each row is one case (the product is stacked as it is). Settings from the design screen (pallet, container, customer, margins) are used.',
   batchTemplate: 'Sample CSV', batchRunning: 'Running {n} items…', batchDone: '{n} items in {ms}', batchDownload: 'Download result',
   batchXlsxMock: 'Excel needs the server. CSV works in demo mode.', batchErr: 'Batch failed: {err}',
   colName: 'Item', colDims: 'Size (mm)', colCase: 'Case', colTihi: 'TiHi', colPallet: 'Per pallet', colContainer: 'Per container', colAir: 'Air', colPattern: 'Layer',
@@ -146,6 +146,14 @@ Object.assign(nl, {
   serverOnlyLong: 'Deze export draait op de server. Start StackBuilder RS (desktop of "stackbuilder serve") om hem te gebruiken.',
   exportUnsupported: 'Deze export is (nog) niet beschikbaar op de server.', exportFailed: 'Export mislukt',
   sc_l: 'laag voor laag', sc_arrows: 'in een maatveld: ±1 (Shift ±10)', sc_help: 'deze lijst', predicted: 'voorspeld',
+  exportAdviceOnly: 'dit bestand beschrijft de geadviseerde palletoptie, niet de gekozen optie',
+  errTimeout: 'de server antwoordde niet op tijd; wijzig iets of probeer het zo opnieuw',
+  demoAuthTitle: 'De server vraagt een token (open de pagina met ?token=...). Klik om een token in te voeren. Tot dan rekent het model in de browser (indicatief).',
+  demoErrTitle: 'De server gaf een fout bij het opstarten; dit is het rekenmodel in de browser (indicatief). Er wordt later opnieuw verbonden.',
+  authNeeded: 'De server weigert de toegang ({msg}). Je werkt nu met het demo-model.', enterToken: 'Token invoeren',
+  tokenPrompt: 'Token of API-sleutel voor deze StackBuilder-server:',
+  serverErrDemo: 'De server gaf een fout ({msg}); tijdelijk het demo-model.', serverBack: 'Server weer bereikbaar',
+  batchSkipped: '{n} regels overgeslagen', batchWarnings: '{n} meldingen', batchRow: 'rij {row}: {msg}',
 });
 Object.assign(en, {
   optional: 'optional', moreOptions: 'More options', secPack: 'Packaging', secConstraints: 'Constraints', secProductDetails: 'Product details',
@@ -169,6 +177,14 @@ Object.assign(en, {
   serverOnlyLong: 'This export runs on the server. Start StackBuilder RS (desktop or "stackbuilder serve") to use it.',
   exportUnsupported: 'This export is not (yet) available on the server.', exportFailed: 'Export failed',
   sc_l: 'layer by layer', sc_arrows: 'in a size field: ±1 (Shift ±10)', sc_help: 'this list', predicted: 'predicted',
+  exportAdviceOnly: 'this file describes the recommended pallet option, not the selected one',
+  errTimeout: 'the server did not answer in time; change something or try again shortly',
+  demoAuthTitle: 'The server asks for a token (open the page with ?token=...). Click to enter one. Until then the in-browser model is used (indicative).',
+  demoErrTitle: 'The server returned an error at start-up; this is the in-browser model (indicative). It reconnects later.',
+  authNeeded: 'The server refuses access ({msg}). You are now using the demo model.', enterToken: 'Enter token',
+  tokenPrompt: 'Token or API key for this StackBuilder server:',
+  serverErrDemo: 'The server returned an error ({msg}); using the demo model for now.', serverBack: 'Server reachable again',
+  batchSkipped: '{n} rows skipped', batchWarnings: '{n} notices', batchRow: 'row {row}: {msg}',
 });
 
 // Tags from the engine are Dutch; translate the known ones for English.

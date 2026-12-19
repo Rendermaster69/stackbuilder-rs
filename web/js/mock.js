@@ -62,6 +62,7 @@ const DIM_EN = { length: 'length', width: 'width', height: 'height' };
 
 const r1 = (x) => Math.round(x * 10) / 10;
 const r2 = (x) => Math.round(x * 100) / 100;
+const r3 = (x) => Math.round(x * 1000) / 1000;
 const fl = (x) => Math.floor(x + 1e-9);
 
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -571,25 +572,27 @@ function designChain(req, ctx, over = {}) {
     weight = r2((vol(pd) / 1e6) * 0.15);
     msgs.push({ level: 'warning', code: 'weightEstimated', text: `Gewicht geschat op ${weight} kg (0,15 kg/dm³). Vul het echte gewicht in voor juiste pallet- en BCT-berekening.` });
   }
-  ctx.childMask = (child) => (child.level === 'product' ? ctx.productMask : child.level === 'blister' ? [false, true, true] : [false, false, true]);
+  // the product lies in the blister with its own axes along the blister's, so (like sb-core) the
+  // blister may be placed the ways the product may; cases stand upright
+  ctx.childMask = (child) => (child.level === 'product' || child.level === 'blister' ? ctx.productMask : [false, false, true]);
   const chain = [levelInfo('product', P.name || 'Product', pd, { weight, shape: P.shape || 'box', fillPct: 100, emptySpacePct: 0 })];
   const m = ctx.margins;
-  // blister
+  // blister: same convention as sb-core (chain.rs) — a flat card with the products side by side
+  // along the width, the hang-tab header added to the length and the card thickness to the height.
   if (req.blister && req.blister.enabled !== false) {
     const B = req.blister;
     const units = Math.max(1, num(B.units, 1));
     const fixed = over.blister || readDims(B.dims);
     const card = num(B.cardThickness, 1);
     const header = B.hangTab ? num(B.headerHeight, 30) : 0;
-    let d, grid;
-    const bubble = dims(pd.length * (units > 1 ? units : 1) + m.productInBlister, pd.width + m.productInBlister, pd.height + m.productInBlister);
-    if (fixed) d = fixed;
-    else d = dims(r1(bubble.length + 8), r1(bubble.width + card), r1(bubble.height + header + 8));
-    grid = { nx: units, ny: 1, nz: 1, orient: { vertical: 'height', swapped: false }, childPlaced: { ...pd } };
-    const tare = num(B.tare) ?? r2(0.004 + (d.length * d.height) / 1e6 * 0.35 * 0.6 + (bubble.length * bubble.height) / 1e6 * 0.25);
+    const clr = m.productInBlister;
+    const d = fixed || dims(r1(pd.length + clr + header), r1(units * pd.width + clr), r1(pd.height + clr + card));
+    const grid = fixed ? null : { nx: 1, ny: units, nz: 1, orient: { vertical: 'height', swapped: false }, childPlaced: { ...pd } };
+    // card (~350 g/m2) + PET bubble, ~0.6 kg per m2 of card face
+    const tare = num(B.tare) ?? r3((d.length * d.width) / 1e6 * 0.6);
     chain.push(levelInfo('blister', 'Blister', d, {
-      innerDims: bubble, weight: r2(units * weight + tare), tare, units, child: 'product', childCount: units, grid,
-      fillPct: r1((vol(pd) * units * 100) / vol(bubble)), emptySpacePct: r1(100 - (vol(pd) * units * 100) / vol(d)),
+      weight: r3(units * weight + tare), tare, units, child: 'product', childCount: units, grid,
+      fillPct: r1((vol(pd) * units * 100) / vol(d)), emptySpacePct: r1(100 - (vol(pd) * units * 100) / vol(d)),
       shape: B.shape || 'blisterCard', designed: !fixed,
     }));
   }
@@ -654,7 +657,7 @@ function countList(spec, auto) {
 /** Evaluate one complete chain: pallets + container + totals. */
 function evaluate(chain, req, ctx, lite) {
   const unit = chain[chain.length - 1];
-  ctx.unitMask = unit.level === 'product' ? ctx.productMask : unit.level === 'blister' ? [false, true, true] : (ctx.uprightOnly ? [false, false, true] : [true, true, true]);
+  ctx.unitMask = unit.level === 'product' ? ctx.productMask : unit.level === 'blister' ? (ctx.uprightOnly ? [false, false, true] : ctx.productMask) : (ctx.uprightOnly ? [false, false, true] : [true, true, true]);
   if (unit.level === 'outer' || unit.level === 'inner') ctx.unitMask = ctx.uprightOnly ? [false, false, true] : [true, true, true];
   let sols = rankOptions(palletOptions(unit, ctx, ctx.pallet, { lite }), ctx.priority);
   for (const s of sols) {
@@ -890,28 +893,47 @@ function findSuggestions(req, ctx, chain, ev, outerFix, outerSpec, sug) {
 // Batch (CSV only in the browser mock)
 // ----------------------------------------------------------------------------------------------
 
-/** Parse a simple CSV (comma or semicolon) into request objects. */
-export function csvToRequests(text, baseReq = {}) {
-  const lines = text.replace(/\r/g, '').split('\n').filter((l) => l.trim());
+/**
+ * Parse a simple CSV (comma or semicolon) into request objects, like the server import (sb-io):
+ * every row is one product (the product is the shipping case; packaging columns are not read), and
+ * rows without valid dimensions are skipped and reported in `errors` as { row (1-based), message }.
+ */
+export function csvToRequests(text, baseReq = {}, errors = []) {
+  const lines = text.replace(/^\ufeff/, '').replace(/\r/g, '').split('\n')
+    .map((l, i) => ({ l, row: i + 1 })).filter((x) => x.l.trim());
   if (!lines.length) return [];
-  const sep = (lines[0].match(/;/g) || []).length >= (lines[0].match(/,/g) || []).length ? ';' : ',';
-  const head = lines[0].split(sep).map((h) => h.trim().toLowerCase());
+  const first = lines[0].l;
+  const sep = (first.match(/;/g) || []).length >= (first.match(/,/g) || []).length ? ';' : ',';
+  const head = first.split(sep).map((h) => h.trim().toLowerCase());
   const col = (...names) => head.findIndex((h) => names.includes(h));
   const ci = {
     name: col('name', 'naam', 'artikel', 'omschrijving'), sku: col('sku', 'artikelnummer', 'code'),
     l: col('length', 'lengte', 'l'), w: col('width', 'breedte', 'b', 'w'), h: col('height', 'hoogte', 'h'),
-    kg: col('weight', 'gewicht', 'kg'), qty: col('quantity', 'aantal', 'qty'), outer: col('outer', 'omdoos', 'per omdoos'),
+    kg: col('weight', 'gewicht', 'kg'), qty: col('quantity', 'aantal', 'qty'),
   };
   const val = (cells, i) => (i >= 0 ? (cells[i] || '').trim() : '');
   const n = (s) => (s === '' ? null : +String(s).replace(',', '.'));
-  return lines.slice(1).map((ln) => {
+  const out = [];
+  for (const { l: ln, row } of lines.slice(1)) {
     const cells = ln.split(sep);
+    const dimsRow = [];
+    let err = null;
+    for (const [key, label] of [['l', 'lengte'], ['w', 'breedte'], ['h', 'hoogte']]) {
+      const raw = val(cells, ci[key]);
+      const v = n(raw);
+      if (raw === '') err = `${label} ontbreekt`;
+      else if (!Number.isFinite(v)) err = `${label} '${raw}' is geen getal`;
+      else if (v <= 0) err = `${label} is ${raw} (moet groter dan 0 zijn)`;
+      if (err) break;
+      dimsRow.push(v);
+    }
+    if (err) { errors.push({ row, message: err }); continue; }
     const req = JSON.parse(JSON.stringify(baseReq));
-    req.product = { ...(req.product || {}), name: val(cells, ci.name), sku: val(cells, ci.sku) || null, length: n(val(cells, ci.l)), width: n(val(cells, ci.w)), height: n(val(cells, ci.h)), weight: n(val(cells, ci.kg)) };
+    req.product = { ...(req.product || {}), name: val(cells, ci.name) || val(cells, ci.sku) || `Rij ${row}`, sku: val(cells, ci.sku) || null, length: dimsRow[0], width: dimsRow[1], height: dimsRow[2], weight: n(val(cells, ci.kg)) };
     if (ci.qty >= 0 && val(cells, ci.qty)) req.quantity = n(val(cells, ci.qty));
-    if (ci.outer >= 0 && val(cells, ci.outer)) req.outer = { ...(req.outer || { enabled: true }), enabled: true, count: Math.round(n(val(cells, ci.outer))) };
-    return req;
-  });
+    out.push(req);
+  }
+  return out;
 }
 
 export function batch(reqs, book = PROFILES) {

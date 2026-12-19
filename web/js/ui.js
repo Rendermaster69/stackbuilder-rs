@@ -470,14 +470,17 @@ export function renderSuggestions(res, onApply) {
   const list = res?.suggestions || [];
   if (!list.length) { box.append(el('div.empty', { text: t('noSuggestions') })); return; }
   const en = getLang() === 'en';
+  const letter = { length: 'L', width: en ? 'W' : 'B', height: 'H' };
   for (const s of list) {
-    const ax = ['length', 'width', 'height'].find((k) => s.from[k] !== s.to[k]) || 'length';
-    const letter = { length: 'L', width: en ? 'W' : 'B', height: 'H' }[ax];
+    // the engine combines changes on several axes: show every changed one ("Apply" sets all three)
+    const changed = ['length', 'width', 'height'].filter((k) => s.from[k] !== s.to[k]);
+    const axes = changed.length ? changed : ['length'];
+    const change = axes.map((ax) => `${letter[ax]} ${fmtLenRaw(s.from[ax])} → ${fmtLenRaw(s.to[ax])}`).join(' · ');
     const per = s.metric === 'unitsPerContainer' ? `/ ${t('container').toLowerCase()}` : '/ pallet';
     box.append(el('div.sug', null,
       el('div.sug-top', null,
         el('span.gain', { text: `+${fmtNum(s.gainPct, 1)}%` }),
-        el('span.sug-change', { text: `${levelName(s.level)} · ${letter} ${fmtLenRaw(s.from[ax])} → ${fmtLenRaw(s.to[ax])} ${getUnits()}` })),
+        el('span.sug-change', { text: `${levelName(s.level)} · ${change} ${getUnits()}` })),
       el('div.sug-text', { text: en ? s.textEn : s.text }),
       el('div.sug-flow', null, el('b', { text: fmtNum(s.before) }), el('span.arrow', { text: '→' }), el('b', { text: fmtNum(s.after) }), el('span', { text: per }),
         el('span', { text: `· ${t('air')} ${fmtNum(s.airBeforePct, 1)} → ${fmtNum(s.airAfterPct, 1)}%` })),
@@ -520,7 +523,8 @@ export function renderMessages(res, extra = []) {
 // Breadcrumbs, tooltip, hint
 // ------------------------------------------------------------------------------------------------
 
-export function renderCrumbs(crumbs, res, onGo) {
+/** `opt`: the pallet option shown (the selected one); totals.casesPerPallet is always rank 1. */
+export function renderCrumbs(crumbs, res, onGo, opt = null) {
   const nav = $('#crumbs');
   nav.textContent = '';
   if (!crumbs?.length) { nav.hidden = true; return; }
@@ -528,7 +532,7 @@ export function renderCrumbs(crumbs, res, onGo) {
   const tot = res?.totals || {};
   const countFor = (lvl) => {
     if (lvl === 'container') return res?.container?.viaPallets?.count;
-    if (lvl === 'pallet') return tot.casesPerPallet;
+    if (lvl === 'pallet') return opt?.count ?? tot.casesPerPallet;
     const c = res?.chain?.find((x) => x.level === lvl);
     return c && c.childCount ? c.childCount : null;
   };

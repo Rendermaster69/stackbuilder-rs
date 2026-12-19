@@ -24,7 +24,10 @@ Gelijke rechthoeken `a x b` op een drager `L x B` (pallet + overstek, of contain
 - **5-blok** (eerste orde niet-guillotine, o.a. pinwheel) bovenop de DP-tabel, voor lagen tot
   ca. 260 dozen en 2600 rastercellen.
 - **Veel kleine dozen** (raster te groot): grof raster-DP (120 punten per as) plus een exacte
-  drietraps-knapsack *strook → rij → doos* in beide richtingen. Een laag blijft enkele ms.
+  drietraps-knapsack *strook → rij → doos* in beide richtingen. Het grove raster houdt zich aan
+  hetzelfde werkbudget als de exacte DP: bij één heel kleine zijde (bijvoorbeeld een vel van
+  0,7 mm op zijn kant) worden de exacte kleine rasterpunten uitgedund. Een laag blijft enkele tot
+  tientallen ms (een containervloer met tienduizenden dozen tot ca. 0,2 s).
 - **Tussenruimte** (`caseGap`): doos en drager groeien met de gap. Meer dan 100.000 dozen per
   laag wordt geweigerd.
 
@@ -42,7 +45,9 @@ Uitvoer: het beste patroon plus het beste homogene patroon als eenvoudiger alter
   uit die gedeeltelijke laag (bijvoorbeeld 14 dozen van 8 kg bij 113 kg).
 - **In verband**: per laag wordt de spiegeling (x/y) gekozen met de meeste dozen die op minstens
   twee dozen rusten (overlap > 1 mm en ≥ 5% van het grondvlak). Stabiliteit = het percentage
-  bovenliggende dozen dat zo gedragen wordt.
+  bovenliggende dozen dat zo gedragen wordt. Dozen met een zijde van 1 mm of minder tellen nooit
+  mee (die overlap kan niet); het zoekrooster gebruikt per as de grootste doosmaat, zodat ook lange
+  dunne dozen lineair blijven.
 - **Kengetallen per optie**: volume-efficiëntie (productvolume / (palletvlak incl. overstek ×
   laadhoogte)), lucht, vulling van de stapel, oppervlakte-efficiëntie van de onderste laag,
   stabiliteit, BCT-check en Nederlandse tags ("Eén patroon", "In verband", "Gewichtslimiet", ...).
@@ -68,6 +73,14 @@ Uitvoer: het beste patroon plus het beste homogene patroon als eenvoudiger alter
 - **Blister zonder maten**: product + speling (`productInBlister`), plus kaart en ophangkop;
   `units` producten naast elkaar. Tarra ca. 0,6 kg/m² kaartvlak.
 - **Doos met maten**: bij een vast aantal het raster dat past, bij `auto` het maximum dat past.
+  Meer dan 100.000 stuks per doos (expliciet aantal wordt begrensd, `auto` geeft een foutmelding
+  met het verzoek een aantal op te geven).
+- **Oriëntatie door de keten**: de toegestane staande assen van het product gaan mee omhoog. Een
+  doos (of blister) mag alleen zo geplaatst worden dat de inhoud een van zijn eigen toegestane assen
+  omhoog houdt, gegeven hoe de inhoud in de doos ligt. Een rechtop-product (`"upright"`) maakt dus
+  blister, binnendoos en omdoos ook rechtop; een `"flat"`-product laat de doos alleen op de
+  bijbehorende zijde kantelen. De eigen `orientations` van een doos worden daarmee verder
+  ingeperkt; mag de doos zelf niet rechtop, dan wordt de inhoud gedraaid zodat het past.
 - **Doos zonder maten** wordt ontworpen: elk aantal (`auto` = 2..96; een binnendoos in een
   omdoos max. 24), elk raster `nx·ny·nz = n` en elke toegestane oriëntatie van de inhoud.
   Binnenmaat = raster × inhoud + speling; buitenmaat = + 2 × wand (hoogte: `heightWallLayers` ×
@@ -75,8 +88,9 @@ Uitvoer: het beste patroon plus het beste homogene patroon als eenvoudiger alter
   losgelaten met een waarschuwing.
 - **Zoeken**: op het bovenste niveau een snelle schatting als voorfilter (de 24 beste plus de
   beste per aantal), daarna een snelle pallet- en containerberekening. Tussenniveaus: per aantal
-  het meest compacte ontwerp, 6 aantallen. Score: eenheden per container (anders per pallet),
-  dan karton per eenheid, gewicht en aantal. Maximaal 5 alternatieven.
+  het meest compacte ontwerp, 6 aantallen. Score: eenheden per container (anders per pallet);
+  past geen enkele pallet in de container (alles 0), dan eenheden per pallet; daarna karton per
+  eenheid, gewicht en aantal. Maximaal 5 alternatieven.
 - **Karton**: RSC (FEFCO 0201), blank = (2L + 2B + 35) × (B + H); tarra = blank × m²-gewicht van
   de golf.
 
@@ -87,11 +101,21 @@ Uitvoer: het beste patroon plus het beste homogene patroon als eenvoudiger alter
 - `step = 0` (standaard, "slim"): alleen breekpunten waar een aantal kan veranderen. Per niveau
   boven het gevarieerde is de maat een affiene functie van de variatie (helling = rastervermenig-
   vuldiger). Breekpunten zijn `p·s + q·u = L | B | H` (pallet, stapelhoogte, ook gemengde lagen)
-  en `p·s = binnenmaat − speling` voor een vaste ouderdoos. Met `step > 0` een vast raster.
-- **Cascade**: elke variant wordt door de hele keten herberekend (zelfde ontwerpkeuzes), tot en
-  met pallet en container.
+  en `p·s = binnenmaat − speling` voor een vaste ouderdoos. Met `caseGap` groeien doos en drager
+  met de gap, net als in de laagsolver: `p·(s+g) + q·(u+g) = L + g` (de stapelhoogte zonder gap).
+  Met `step > 0` een vast raster.
+- **Cascade**: elke variant wordt eerst snel door de hele keten herberekend (zelfde ontwerpkeuzes,
+  snelle palletrangschikking zonder stabiliteit) om kandidaten te vinden.
+- **Controle**: de kandidaten die het Pareto-front kunnen verbeteren (max. 64 per niveau) worden
+  daarna precies zo doorgerekend als `solve()` na het toepassen zou doen: keten opnieuw ontworpen,
+  volledige palletrangschikking (met stabiliteit), container via die pallet. Alleen die uitkomst
+  wordt gemeld, dus een toegepast voorstel geeft exact het beloofde `after`.
+- `before` is altijd het hoofdresultaat in dezelfde maat als `after`. Past de aanbevolen pallet niet
+  in de container, dan is `before` 0 per container en zegt de tekst "de pallet past nu in de
+  container" in plaats van een percentage (`gainPct` is dan 100).
 - Parallel, gecachet, met een bovengrens om varianten over te slaan, maximaal 900 varianten en
-  4 s. Resultaat: een Pareto-front (per winstniveau de kleinste wijziging).
+  4 s (per variant gecontroleerd; de controle krijgt altijd één ronde). Resultaat: een
+  Pareto-front (per winstniveau de kleinste wijziging).
 - `text` is volledig Nederlands, `textEn` volledig Engels, bijvoorbeeld: "Product: breedte 6 mm
   kleiner (230 → 224 mm) → 12 x 7 wordt 12 x 6 + 15 x 1 per pallet → +3,6% per container
   (2.100 → 2.175 st.)".

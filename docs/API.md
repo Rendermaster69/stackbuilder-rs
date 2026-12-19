@@ -18,10 +18,14 @@ staan onder `/api/v1`. De machineleesbare beschrijving (OpenAPI 3.1) staat op
 
 De sleutel of het token mag op vier manieren mee: de header `x-api-key: <sleutel>`, de header
 `Authorization: Bearer <sleutel>`, de header `x-sb-token: <token>` (web-interface) of
-`?token=<sleutel>` in de URL (handig voor downloadlinks). `GET /api/v1/health` en
-`GET /api/v1/openapi.json` zijn altijd vrij.
+`?token=<sleutel>` in de URL (handig voor downloadlinks; de waarde mag URL-gecodeerd zijn,
+zoals `encodeURIComponent` hem maakt). `GET /api/v1/health` en `GET /api/v1/openapi.json`
+zijn altijd vrij.
 
-Een lokale server (loopback) weigert een vreemde `Host` (DNS-rebinding, `403 forbiddenHost`).
+Een lokale server (loopback) accepteert als `Host` alleen `localhost`, `*.localhost` en
+loopback-adressen (`127.x.x.x`, `::1`). Elke andere naam, ook een die met `127.` begint
+(`127.0.0.1.voorbeeld.nl`), en een verzoek zonder `Host` krijgen `403 forbiddenHost`
+(DNS-rebinding).
 Draait hij zonder token of sleutel, dan weigert hij ook schrijfverzoeken vanaf een andere
 website (`403 forbiddenOrigin`, tegen CSRF). Origins die u met `--cors` toestaat, mogen wel.
 Achter een reverse proxy: stel API-sleutels in (zie DEPLOY.md).
@@ -43,7 +47,8 @@ Bij elke fout (4xx/5xx) komt dit terug:
 
 Veelvoorkomende codes: `unauthorized` (401), `forbiddenHost`/`forbiddenOrigin`/
 `excelPathNotAllowed` (403), `notFound` (404), `exists` (409), `invalidJson`/`emptyBody`/
-`missingFile`/`oneItem` (400), `importFailed`/`noRows` (422), `tooMany` (413), `internal` (500).
+`missingFile`/`oneItem`/`invalidWebhookUrl`/`webhookUrlNotAllowed`/`webhookPayload` (400),
+`importFailed`/`noRows` (422), `tooMany` (413), `internal` (500).
 
 Een berekening die niet past, of ongeldige maten, is **geen** HTTP-fout. `POST /solve` geeft
 dan `200` met `"ok": false` en de reden in `messages`.
@@ -130,7 +135,9 @@ Velden: `companyName`, `language` (`nl`/`en`), `units`, `margins`, `defaultPalle
 ```
 
 - `{"productId": "RT-2040", "externalId": "..."}`: rekent een opgeslagen product door;
-- een kaal `SolveRequest`; `externalId` of `crmId` mag dan in `extra` staan.
+- een kaal `SolveRequest` (met `product`); `externalId` of `crmId` mag dan in `extra` staan.
+  Een webhookbericht van StackBuilder zelf (`event` + `calculation`) wordt geweigerd
+  (`400 webhookPayload`), zodat een webhook die naar deze server wijst geen lus maakt.
 
 Antwoord: `201 Created`, header `Location: /api/v1/calculations/<id>`, en de `Calculation`
 (`id`, `externalId`, `name`, `createdAt`, `request`, `response`, `meta`).
@@ -152,7 +159,10 @@ Antwoord: `201 Created`, header `Location: /api/v1/calculations/<id>`, en de `Ca
   `{"length":"L doos", ...}` voor afwijkende kolomkoppen.
 
 Kolommen worden herkend op de kopnaam: naam, artikelnummer/sku, lengte, breedte, hoogte,
-gewicht, aantal, klant, deze kant boven, enz. Een kale body werkt ook:
+gewicht, aantal, klant, deze kant boven, enz. Per werkblad worden hoogstens 100.000 gevulde
+regels en de eerste 200 kolommen gelezen (verdere kolommen geven een waarschuwing); een
+werkblad dat meer dan 4 miljoen cellen zou vullen, wordt geweigerd (`422 importFailed`). Een
+kale body werkt ook:
 `content-type: text/csv` of de xlsx-bytes, met `?filename=lijst.xlsx`. Opties mogen dan als
 queryparameters mee.
 
@@ -195,9 +205,16 @@ Opties voor `svg` en `png`:
 
 - `?target=pallet|containerPallets|containerCases`;
 - `?option=1` (palletoptie);
-- `?view=plate|iso|front|side|top|thumb` (`overzicht`, `voor`, `zij` en `boven` werken ook);
-- `?scale=2` (alleen png);
+- `?view=plate|iso|front|side|top|thumb` (`overzicht`, `voor`, `zij` en `boven` werken ook),
+  bij `thumb` met `?w=` en `?h=` (16 tot 4000);
+- `?scale=2` (alleen png, 0,25 tot 4). Een png is hoogstens 16 megapixel; is het groter, dan
+  wordt de schaal verlaagd;
 - `?download=1`, voor een bijlage in plaats van inline.
+
+Een pallet met meer dan 10.000 dozen wordt per laag als blok getekend (in een container per
+pallet), en een meegestuurde `response` wordt getekend naar de laagpatronen die erin staan,
+niet naar `count`. In `csv` krijgen tekstcellen die met `=`, `+`, `-` of `@` beginnen een `'`
+ervoor, zodat Excel ze niet als formule uitvoert.
 
 ```bash
 curl -H "x-api-key: $KEY" "$SB/export/png?view=plate&scale=1" --data-binary @verzoek.json -o pallet.png
@@ -207,9 +224,24 @@ curl -H "x-api-key: $KEY" "$SB/export/png?view=plate&scale=1" --data-binary @ver
 
 `POST /sbcli` neemt hetzelfde JSON-verzoek als de oude `sbcli.exe` en geeft hetzelfde
 antwoord terug. De modes zijn `pallet`, `container`, `optimize`, `batch` en `profiles`; zie
-`docs/compat/*.json`. Standaard maakt de server ook de uitvoermap met afbeeldingen en het
-rapport. `?files=false` geeft alleen JSON. Het veld `excel` (een pad op de server) mag alleen
-op een lokale server; gebruik anders `items` of `/batch`.
+`docs/compat/*.json`. Een lokale server maakt standaard ook de uitvoermap met afbeeldingen en
+het rapport; `?files=false` geeft alleen JSON. Een server op een netwerkadres maakt alleen een
+map met `?files=true`; paden in het antwoord zijn dan relatief ten opzichte van de
+uitvoermap van de server (`<map>/rapport.html`), en die mappen worden na 7 dagen opgeruimd.
+Het veld `excel` (een pad op de server) mag alleen op een lokale server; gebruik anders
+`items` of `/batch`. Een batch heeft hoogstens 10.000 artikelen.
+
+Verschillen met de oude plugin:
+
+- Er komt geen apart PDF-bestand: bij `"pdf": true` staat `pdf` op `null` en legt `pdfNote`
+  uit hoe u `rapport.html` als PDF afdrukt (A4 liggend staat al ingesteld).
+- Er komt geen `.stb`-projectbestand voor treeDiM StackBuilder; alle maten, lagen en
+  patronen staan in `resultaat.json` en het rapport.
+- `optimize` met een fijn raster (bijvoorbeeld `step` 1 bij `tolerance` 15) rekent niet elk
+  rasterpunt apart door, maar zoekt alle maten waarbij het aantal verandert en legt die op het
+  raster (`search.method: "breakpoints"`). Een klein raster wordt punt voor punt doorgerekend
+  (`"grid"`). `search.variantsEvaluated` is het aantal rasterpunten dat zo is gedekt; werd de
+  zoektocht ingekort, dan staat `search.complete` op `false` met een melding in `messages`.
 
 Op de opdrachtregel: `stackbuilder sbcli verzoek.json`, of kopieer `stackbuilder.exe` naar
 `sbcli.exe`. Die gedraagt zich dan als de oude CLI: resultaat naar stdout, voortgang naar
@@ -221,7 +253,14 @@ stderr, en exitcode 1 bij `ok: false`.
 |---|---|
 | `GET /webhooks` | `{url, secretSet, events}` |
 | `PUT /webhooks` | `{"url": "https://crm.example.com/hooks/stackbuilder", "secret": "..."}`; `url: null` zet de webhook uit |
-| `POST /webhooks/test` | stuurt nu een `ping` en geeft `{ok, status}` of `{ok:false, error}` |
+| `POST /webhooks/test` | stuurt nu een `ping` en geeft `{ok, status}` of `{ok:false, error}`; bij geen verbinding alleen een algemene melding (details staan in het serverlog) |
+
+Een webhook mag niet naar een loopback-adres (`localhost`, `127.x.x.x`, `::1`), een
+link-local adres (zoals `169.254.169.254`), `0.x.x.x`, multicast of broadcast wijzen:
+`PUT` geeft dan `400 webhookUrlNotAllowed`. Draait het ontvangende systeem op dezelfde
+machine, zet dan `SB_WEBHOOK_ALLOW_LOCAL=1` in de omgeving van de server. Adressen in het
+eigen netwerk (bijvoorbeeld `192.168.x.x`) mogen wel. De server zoekt het adres bij elke
+verzending opnieuw op en volgt geen redirects.
 
 Bij elke **nieuw** opgeslagen berekening stuurt de server een `POST` naar `webhookUrl`, met
 deze body:
@@ -249,7 +288,8 @@ met 10 s time-out per poging. De webhook vertraagt het API-antwoord niet.
 - **Idempotent opslaan**: stuur bij een nieuwe poging dezelfde header `Idempotency-Key` (of
   `idempotencyKey` in de body). U krijgt dan de bestaande berekening terug: `200`, header
   `idempotent-replayed: true`, geen nieuwe webhook. Hetzelfde gebeurt bij hetzelfde
-  `externalId` met precies hetzelfde verzoek. Een gewijzigd verzoek met hetzelfde
+  `externalId` met precies hetzelfde verzoek, ook als de herhaling binnenkomt voordat de
+  eerste aanroep klaar is. Een gewijzigd verzoek met hetzelfde
   `externalId` maakt een nieuwe berekening; de oude blijven als historie staan (nieuwste
   eerst in de lijst).
 - **Alleen rekenen, niets bewaren**: `POST /solve` of `/solve-many`.

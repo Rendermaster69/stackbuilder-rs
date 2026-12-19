@@ -85,11 +85,47 @@ function kraftBase() {
   return c;
 }
 
+// Textures with a bounded set of keys (kraft, wood, tape widths) live for the whole session.
 const texCache = new Map();
 function cached(key, make) {
   if (!texCache.has(key)) texCache.set(key, make());
   return texCache.get(key);
 }
+
+// Textures keyed by product colour / name / blister size would pile up with every colour or name the
+// user tries, so they are reference counted per material: a material holds its texture until it is
+// disposed (Stage / InstanceSet dispose their materials). Unused ones are kept for a quick switch
+// back (the scene is rebuilt on every recompute) and disposed beyond DYN_IDLE_MAX.
+const DYN_IDLE_MAX = 6;
+const dynTex = new Map(); // key -> { tex, refs }, in order of last use
+function acquireTex(key, make, mat) {
+  let e = dynTex.get(key);
+  if (e) dynTex.delete(key); // re-insert: most recently used last
+  else e = { tex: make(), refs: 0 };
+  dynTex.set(key, e);
+  e.refs++;
+  let held = true;
+  mat.addEventListener('dispose', () => {
+    if (!held) return; // a material shared by several faces may be disposed more than once
+    held = false;
+    e.refs--;
+    trimIdleTex();
+  });
+  return e.tex;
+}
+function trimIdleTex() {
+  let idle = 0;
+  for (const e of dynTex.values()) if (e.refs <= 0) idle++;
+  for (const [k, e] of dynTex) {
+    if (idle <= DYN_IDLE_MAX) break;
+    if (e.refs > 0) continue;
+    dynTex.delete(k);
+    e.tex.dispose();
+    idle--;
+  }
+}
+/** Live colour/name textures (for debugging leaks). */
+export const dynamicTextureCount = () => dynTex.size;
 
 /** Kraft side texture (shared). */
 export const kraftSideTex = () => cached('kraftSide', () => tex(kraftBase()));
@@ -133,9 +169,9 @@ export function kraftTopRough(frac) {
   });
 }
 
-/** White folding-carton inner box with a band in the product colour. */
-export function innerTex(color) {
-  return cached('inner' + color, () => {
+/** White folding-carton inner box with a band in the product colour (held by material `mat`). */
+function innerTex(color, mat) {
+  return acquireTex('inner' + color, () => {
     const [c, g] = canvas(256, 256);
     g.fillStyle = '#f1ede6';
     g.fillRect(0, 0, 256, 256);
@@ -151,14 +187,19 @@ export function innerTex(color) {
     g.fillRect(0, 206, 256, 6);
     g.globalAlpha = 1;
     return tex(c);
-  });
+  }, mat);
 }
 
-/** Printed blister card with optional euro hole (transparent). */
-export function cardTex(color, name, hole, aspect) {
-  const key = `card${color}${name}${hole}${Math.round(aspect * 10)}`;
-  return cached(key, () => {
-    const W = 256, H = Math.round(Math.max(128, Math.min(512, 256 * aspect)));
+/**
+ * Printed blister card face (held by material `mat`). The canvas is the card seen from above:
+ * u along the blister length, v along its width (aspect = width / length). `headerFrac` = part of the
+ * length taken by the hang-tab header at the +u end, with the euro hole in it (0 = no header).
+ */
+function cardTex(color, name, headerFrac, aspect, mat) {
+  const hf = Math.min(0.6, Math.max(0, headerFrac || 0));
+  const key = `card${color}|${name}|${Math.round(hf * 100)}|${Math.round(aspect * 10)}`;
+  return acquireTex(key, () => {
+    const W = 256, H = Math.round(Math.max(64, Math.min(512, 256 * aspect)));
     const [c, g] = canvas(W, H);
     const base = new THREE.Color(color);
     const dark = base.clone().multiplyScalar(0.45).getStyle();
@@ -169,38 +210,46 @@ export function cardTex(color, name, hole, aspect) {
     grd.addColorStop(1, dark);
     g.fillStyle = grd;
     g.fillRect(0, 0, W, H);
+    const bodyW = W * (1 - hf); // the part under the bubble
     // burst
     g.save();
-    g.translate(W * 0.5, H * 0.62);
+    g.translate(bodyW * 0.5, H * 0.5);
     for (let i = 0; i < 24; i++) {
       g.rotate((Math.PI * 2) / 24);
       g.fillStyle = i % 2 ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.0)';
       g.beginPath(); g.moveTo(0, 0); g.lineTo(W, -24); g.lineTo(W, 24); g.fill();
     }
     g.restore();
+    const fs = Math.round(Math.min(W * 0.11, H * 0.32));
     g.fillStyle = 'rgba(255,255,255,0.92)';
-    g.font = `800 ${Math.round(W * 0.11)}px system-ui, Segoe UI, sans-serif`;
+    g.font = `800 ${fs}px system-ui, Segoe UI, sans-serif`;
     g.textAlign = 'center';
-    g.fillText((name || 'TOY').slice(0, 14).toUpperCase(), W / 2, H * 0.2 + (hole ? H * 0.06 : 0));
+    g.fillText((name || 'TOY').slice(0, 14).toUpperCase(), bodyW / 2, H * 0.5 + fs * 0.35, bodyW * 0.92);
+    const bw = W * 0.1, bh = Math.max(10, H * 0.16);
     g.fillStyle = 'rgba(0,0,0,0.35)';
-    g.fillRect(W * 0.72, H * 0.86, W * 0.2, H * 0.08);
+    g.fillRect(W * 0.03, H - bh - H * 0.05, bw, bh);
     g.fillStyle = '#fff';
-    g.font = `700 ${Math.round(W * 0.06)}px system-ui, sans-serif`;
-    g.fillText('3+', W * 0.82, H * 0.92);
-    if (hole) {
-      // euro slot: circle + wings
+    g.font = `700 ${Math.round(Math.min(W * 0.06, bh * 0.8))}px system-ui, sans-serif`;
+    g.fillText('3+', W * 0.03 + bw / 2, H - H * 0.05 - bh * 0.22);
+    if (hf > 0) {
+      // header strip with a fold line, and the euro slot (circle + wings across the hang direction)
+      g.fillStyle = 'rgba(255,255,255,0.12)';
+      g.fillRect(bodyW, 0, W - bodyW, H);
+      g.fillStyle = 'rgba(0,0,0,0.2)';
+      g.fillRect(bodyW - 1, 0, 2, H);
       g.globalCompositeOperation = 'destination-out';
-      const cx = W / 2, cy = H * 0.075, rr = W * 0.05;
+      g.fillStyle = '#000'; // opaque: cut the hole out completely
+      const cx = W - (W - bodyW) / 2, cy = H / 2, rr = Math.min((W - bodyW) * 0.16, H * 0.09);
       g.beginPath();
       g.arc(cx, cy, rr, 0, Math.PI * 2);
       g.fill();
       g.beginPath();
-      g.ellipse(cx, cy - rr * 0.1, rr * 2.4, rr * 0.42, 0, 0, Math.PI * 2);
+      g.ellipse(cx, cy, rr * 0.42, rr * 2.4, 0, 0, Math.PI * 2);
       g.fill();
       g.globalCompositeOperation = 'source-over';
     }
     return tex(c);
-  });
+  }, mat);
 }
 
 export function woodTex() {
@@ -287,7 +336,8 @@ export function kraftMaterials(caseDims, edgeU) {
 }
 
 export function innerMaterials(color, edgeU) {
-  const m = addEdges(new THREE.MeshStandardMaterial({ map: innerTex(color), roughness: 0.55, metalness: 0 }), edgeU, new THREE.Color(0x3a3a40));
+  const m = addEdges(new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0 }), edgeU, new THREE.Color(0x3a3a40));
+  m.map = innerTex(color, m);
   const top = addEdges(new THREE.MeshStandardMaterial({ color: 0xf1ede6, roughness: 0.55 }), edgeU, new THREE.Color(0x3a3a40));
   return [m, m, m, m, top, top];
 }
@@ -296,8 +346,11 @@ export function productMaterial(color) {
   return new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.25, sheen: 0.2 });
 }
 
-export function cardMaterial(color, name, hole, aspect) {
-  return new THREE.MeshStandardMaterial({ map: cardTex(color, name, hole, aspect), roughness: 0.45, alphaTest: 0.5, side: THREE.DoubleSide });
+/** Blister card: `headerFrac` = hang-tab header part of the length (0 = none), `aspect` = width / length. */
+export function cardMaterial(color, name, headerFrac, aspect) {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.45, alphaTest: 0.5, side: THREE.DoubleSide });
+  m.map = cardTex(color, name, headerFrac, aspect, m);
+  return m;
 }
 
 export function bubbleMaterial(rich) {
@@ -350,7 +403,7 @@ export function unitParts(lvl, chain, opts) {
     case 'blister': {
       const hole = !!opts.hangTab;
       if (opts.lod === 'simple') {
-        return [{ geometry: boxGeom(d), material: cardMaterial(color, opts.name, false, d.height / d.length), cast: true }];
+        return [{ geometry: boxGeom(d), material: cardMaterial(color, opts.name, 0, d.width / d.length), cast: true }];
       }
       return blisterParts(lvl, chain, opts, hole);
     }
@@ -361,44 +414,55 @@ export function unitParts(lvl, chain, opts) {
   }
 }
 
-/** Layout of the blister card / bubble and the product slots, in blister own coordinates. */
-export function blisterLayout(lvl, chain) {
+/**
+ * Layout of the blister card / bubble and the product slots, in blister own coordinates.
+ * Same convention as the engine (sb-core chain.rs): a flat blister. The card lies in the L x W plane
+ * at the bottom (its thickness is part of the height), the products sit side by side along the width
+ * (grid nx=1, ny=units) under a PET bubble, and with a hang tab the header strip with the euro hole
+ * takes the +L end (the header height is part of the length).
+ */
+export function blisterLayout(lvl, chain, hangTab = false) {
   const d = lvl.dims;
-  const g = lvl.grid || { nx: 1, ny: 1, nz: 1, childPlaced: chain[0].dims };
+  // a blister with fixed dims has no grid from the engine: draw its products side by side as well
+  const g = lvl.grid || { nx: 1, ny: Math.max(1, lvl.childCount || 1), nz: 1, childPlaced: chain[0].dims };
   const cp = g.childPlaced;
   const content = { x: g.nx * cp.length, y: g.ny * cp.width, z: g.nz * cp.height };
-  const card = Math.min(1.2, d.width * 0.2);
+  const card = Math.max(0.3, Math.min(1.2, d.height * 0.2));
+  // length left over next to the products: clearance, plus the header when there is a hang tab
+  const spare = Math.max(0, d.length - content.x);
+  const hdr = hangTab ? spare - Math.min(4, spare / 2) : 0;
+  const header = hdr >= 8 ? hdr : 0;
+  const bodyL = d.length - header;
   const bub = {
-    l: Math.min(d.length - 1, content.x + 2),
-    w: Math.max(1, d.width - card),
-    h: Math.min(d.height - 1, content.z + 2),
+    l: Math.max(1, Math.min(bodyL - 1, content.x + 2)),
+    w: Math.max(1, Math.min(d.width - 1, content.y + 2)),
+    h: Math.max(1, Math.min(d.height - card, content.z + 2)),
   };
-  const side = Math.max(0, (d.length - bub.l) / 2);
-  // bubble sits low on the card, header (hang tab) above
-  const bz = -d.height / 2 + Math.min(side, (d.height - bub.h) / 2) + bub.h / 2;
-  const bubble = { x: 0, y: -card / 2, z: bz };
+  const bx = -d.length / 2 + bodyL / 2;
+  const floor = -d.height / 2 + card;
+  const bubble = { x: bx, y: 0, z: floor + bub.h / 2 };
   const slots = [];
   for (let i = 0; i < g.nx; i++) for (let j = 0; j < g.ny; j++) for (let k = 0; k < g.nz; k++) {
     slots.push({
-      x: -content.x / 2 + cp.length * (i + 0.5),
-      y: bubble.y - content.y / 2 + cp.width * (j + 0.5),
-      z: bz - content.z / 2 + cp.height * (k + 0.5),
+      x: bx - content.x / 2 + cp.length * (i + 0.5),
+      y: -content.y / 2 + cp.width * (j + 0.5),
+      z: floor + cp.height * (k + 0.5),
       i, j, k,
     });
   }
-  return { card, bub, bubble, slots, grid: g };
+  return { card, header, bub, bubble, slots, grid: g };
 }
 
 function blisterParts(lvl, chain, opts, hole) {
   const d = lvl.dims;
-  const L = blisterLayout(lvl, chain);
-  const card = new THREE.BoxGeometry(d.length, L.card, d.height);
-  card.translate(0, d.width / 2 - L.card / 2, 0);
+  const L = blisterLayout(lvl, chain, hole);
+  const card = new THREE.BoxGeometry(d.length, d.width, L.card);
+  card.translate(0, 0, -d.height / 2 + L.card / 2);
   const r = Math.min(L.bub.l, L.bub.w, L.bub.h) * 0.22;
   const bubble = new RoundedBoxGeometry(L.bub.l, L.bub.w, L.bub.h, 2, r);
   bubble.translate(L.bubble.x, L.bubble.y, L.bubble.z);
   const parts = [
-    { geometry: card, material: cardMaterial(opts.color, opts.name, hole, d.height / d.length), cast: true },
+    { geometry: card, material: cardMaterial(opts.color, opts.name, L.header / d.length, d.width / d.length), cast: true },
     { geometry: bubble, material: bubbleMaterial(opts.rich), cast: false, noAO: true, order: 2 },
   ];
   if (opts.withContents !== false) {
@@ -546,10 +610,11 @@ export function openCase(lvl, color) {
   const grp = new THREE.Group();
   const white = lvl.level === 'inner';
   const wallMat = new THREE.MeshStandardMaterial({
-    map: white ? innerTex(color) : kraftSideTex(), roughness: 0.85, transparent: true, opacity: 0.22,
+    roughness: 0.85, transparent: true, opacity: 0.22,
     depthWrite: false, side: THREE.DoubleSide,
   });
-  const flapMat = new THREE.MeshStandardMaterial({ map: white ? innerTex(color) : kraftSideTex(), roughness: 0.85, side: THREE.DoubleSide });
+  const flapMat = new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide });
+  for (const m of [wallMat, flapMat]) m.map = white ? innerTex(color, m) : kraftSideTex();
   const plane = (w, h) => new THREE.PlaneGeometry(w, h);
   const add = (g, m, f) => { const x = new THREE.Mesh(g, m); f(x); x.userData.noAO = m.transparent; grp.add(x); return x; };
   add(plane(L, W), flapMat, (m) => { m.position.z = -H / 2 + 0.5; m.receiveShadow = true; });
